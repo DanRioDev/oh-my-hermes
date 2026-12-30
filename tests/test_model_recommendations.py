@@ -296,11 +296,11 @@ class RecommendationCatalogTests(unittest.TestCase):
         # machine-level override. Inside a chain Claude Opus 5.5 comes before
         # Claude Fable 5.1 (owner decision, 2026-10-13, reversing 2026-09-06).
         self.assertEqual(aliases("role_suggestions", "main"), [
-            "gpt-6.1-sol", "claude-opus-5-5", "claude-fable-5-1", "gpt-6-astra", "kimi-k3.1-pro",
+            "gpt-6.1-sol", "claude-opus-5-5", "gpt-6-astra", "kimi-k3.1-pro",
         ])
         # `main` keeps its convention: Sol names `high`, Astra carries its
         # candidate default, and the rest leave the effort to the session.
-        self.assertEqual(efforts("role_suggestions", "main"), ["high", "", "", "xhigh", ""])
+        self.assertEqual(efforts("role_suggestions", "main"), ["high", "", "xhigh", ""])
         self.assertEqual(catalog["last_resort"]["any"][1]["reasoning_effort"], "medium")
         # Opus 5.5 in the shared last resort names its effort (2026-09-24):
         # an entry with none leaves the level to the executor CLI's default.
@@ -310,7 +310,7 @@ class RecommendationCatalogTests(unittest.TestCase):
             # DeepSeek V4.1 Flash left `deep`: a Flash budget model does not
             # fit the strong tier; Opus 5.5 and Kimi K3.1 Pro carry the fallback.
             "deep": (["claude-opus-5-5", "gpt-6.1-sol", "kimi-k3.1-pro"], "high"),
-            "architect": (["claude-opus-5-5", "gpt-6-astra", "claude-fable-5-1", "kimi-k3.1-pro"], "xhigh"),
+            "architect": (["claude-opus-5-5", "gpt-6-astra", "kimi-k3.1-pro"], "xhigh"),
             # The GPT head rests on the 2026-09-05 live-model-tools run.
             "unspecified-high": (["gpt-6.1-sol", "claude-opus-5-5", "kimi-k3.1-pro"], "medium"),
             # A chain that would otherwise sit in one provider ecosystem ends
@@ -326,10 +326,10 @@ class RecommendationCatalogTests(unittest.TestCase):
                 ["claude-opus-5-5", "claude-sonnet-5-5", "kimi-k3.1-pro", "gemini-4-argon"], "medium",
             ),
             "visual-engineering": (
-                ["claude-opus-5-5", "claude-fable-5-1", "gemini-4-argon", "kimi-k3.1-pro"], "high",
+                ["claude-opus-5-5", "gemini-4-argon", "kimi-k3.1-pro"], "high",
             ),
-            "artistry": (["gemini-4-argon", "claude-opus-5-5", "claude-fable-5-1", "kimi-k3.1-pro"], "high"),
-            "capable": (["claude-opus-5-5", "gpt-6.1-sol", "claude-fable-5-1", "kimi-k3.1-pro"], "medium"),
+            "artistry": (["gemini-4-argon", "claude-opus-5-5", "kimi-k3.1-pro"], "high"),
+            "capable": (["claude-opus-5-5", "gpt-6.1-sol", "kimi-k3.1-pro"], "medium"),
             "simple-work": (["gpt-6-luna", "claude-haiku-5-5", "deepseek-flash"], "low"),
             # `max` keeps deep-work's head distinct from deep's (owner choice).
             "deep-work": (["claude-opus-5-5", "gpt-6.1-sol"], "max"),

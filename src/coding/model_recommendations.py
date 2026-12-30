@@ -95,23 +95,8 @@ _OPUS_55 = _candidate(
     ("ccapi", "anthropic", "openrouter"),
     reasoning="Editorial strong-tier Claude recommendation; not a benchmark claim.",
 )
-# The Claude vendor order inside every chain is Opus 5.5 -> Fable 5.1 (owner
-# decision, 2026-10-13), reversing the 2026-09-06 Fable -> Opus rule. Opus 5.5
-# had taken Opus 5's slots on 2026-09-23, and Opus 5 left the shipped chains
-# under the superseded-generation rule below. Claude Mythos 5.1 is the same model as Fable 5.1
-# served only to Project Glasswing-approved organizations, so a shipped chain
-# naming it would read as a second model most accounts cannot reach; a user
-# who explicitly names it is still recognized and routed. Fable 5 left the
-# shipped chains with the other superseded generations (owner decision,
-# 2026-09-11): a shipped chain names the current generation of each line, and
-# a machine whose provider still serves only the older id keeps it through
-# ~/.omh/routing/model-chains.json rather than through the public table.
-_FABLE_51 = _candidate(
-    "claude-fable-5-1",
-    "claude",
-    ("ccapi", "anthropic", "openrouter"),
-    reasoning="Editorial most-capable Claude recommendation; not a benchmark claim.",
-)
+# Opus 5.5 is the shipped Claude frontier choice. Older generations are
+# omitted from the public recommendation chains.
 # Claude Sonnet 5.5 (2026-09-28) was contract-only until the 2026-10-13
 # table, which places it one tier under Opus 5.5: the cheap-lane tail of
 # `unspecified-low` and second in `writing`. Families match every other
@@ -300,7 +285,6 @@ SHIPPED_MODEL_RECOMMENDATIONS: Final[dict[str, object]] = {
         "architect": [
             _with_effort(_OPUS_55, "xhigh"),
             _with_effort(_ASTRA, "xhigh"),
-            _with_effort(_FABLE_51, "xhigh"),
             _with_effort(_KIMI_K31_PRO, "xhigh"),
         ],
         # The one placement in this table backed by a measurement, of its
@@ -349,14 +333,12 @@ SHIPPED_MODEL_RECOMMENDATIONS: Final[dict[str, object]] = {
         # Labelled "deep" by projection: its head is deep's (collision above).
         "visual-engineering": [
             _with_effort(_OPUS_55, "high"),
-            _with_effort(_FABLE_51, "high"),
             _with_effort(_GEMINI, "high"),
             _with_effort(_KIMI_K31_PRO, "high"),
         ],
         "artistry": [
             _with_effort(_GEMINI, "high"),
             _with_effort(_OPUS_55, "high"),
-            _with_effort(_FABLE_51, "high"),
             _with_effort(_KIMI_K31_PRO, "high"),
         ],
         # The three categories below are appended rather than interleaved
@@ -370,7 +352,6 @@ SHIPPED_MODEL_RECOMMENDATIONS: Final[dict[str, object]] = {
         "capable": [
             _with_effort(_OPUS_55, "medium"),
             _with_effort(_SOL, "medium"),
-            _with_effort(_FABLE_51, "medium"),
             _with_effort(_KIMI_K31_PRO, "medium"),
         ],
         # simple-work: cheap models for work that is small rather than fast.
@@ -453,7 +434,6 @@ SHIPPED_MODEL_RECOMMENDATIONS: Final[dict[str, object]] = {
         "main": [
             _with_effort(_SOL, "high"),
             deepcopy(_OPUS_55),
-            deepcopy(_FABLE_51),
             deepcopy(_ASTRA),
             deepcopy(_KIMI_K31_PRO),
         ],

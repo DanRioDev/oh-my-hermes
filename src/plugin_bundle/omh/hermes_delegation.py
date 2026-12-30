@@ -56,11 +56,7 @@ HERMES_MIXTURE_CATEGORY_CHAINS: dict[str, tuple[tuple[str, str], ...]] = {
     # it through ~/.omh/routing/model-chains.json, not through the public
     # table.
     #
-    # Claude vendor order (owner decision, 2026-10-13): Opus 5.5 before Fable
-    # 5.1 inside any chain, reversing the 2026-09-06 Fable -> Opus rule.
-    # Claude Mythos 5.1 is Fable 5.1 under Project Glasswing access, so no
-    # shipped chain names it; it stays recognized, priced, and routable for a
-    # user who asks for it by name.
+    # Opus 5.5 is the shipped Claude frontier choice.
     #
     # Two heads collide in `mixture_category_for`, which labels a child by the
     # first category in canonical order whose head matches (model, effort).
@@ -90,7 +86,6 @@ HERMES_MIXTURE_CATEGORY_CHAINS: dict[str, tuple[tuple[str, str], ...]] = {
     "architect": (
         ("claude-opus-5-5", "xhigh"),
         ("gpt-6-astra", "xhigh"),
-        ("claude-fable-5-1", "xhigh"),
         ("kimi-k3.1-pro", "xhigh"),
     ),
     # The one placement here backed by a measurement, of its predecessor: on
@@ -134,14 +129,12 @@ HERMES_MIXTURE_CATEGORY_CHAINS: dict[str, tuple[tuple[str, str], ...]] = {
     # Labelled "deep" by projection: its head is deep's (accepted collision).
     "visual-engineering": (
         ("claude-opus-5-5", "high"),
-        ("claude-fable-5-1", "high"),
         ("gemini-4-argon", "high"),
         ("kimi-k3.1-pro", "high"),
     ),
     "artistry": (
         ("gemini-4-argon", "high"),
         ("claude-opus-5-5", "high"),
-        ("claude-fable-5-1", "high"),
         ("kimi-k3.1-pro", "high"),
     ),
     # The three categories below were added on 2026-09-11 and are APPENDED
@@ -156,7 +149,6 @@ HERMES_MIXTURE_CATEGORY_CHAINS: dict[str, tuple[tuple[str, str], ...]] = {
     "capable": (
         ("claude-opus-5-5", "medium"),
         ("gpt-6.1-sol", "medium"),
-        ("claude-fable-5-1", "medium"),
         ("kimi-k3.1-pro", "medium"),
     ),
     # simple-work: small tasks rather than fast ones. It leads with the GPT
@@ -432,13 +424,11 @@ HERMES_MIXTURE_ALIAS_PROVIDER_FAMILIES: dict[str, tuple[str, ...]] = {
     # No family is claimed for a relay nobody observed serving it.
     "kimi-k3.1-pro": ("kimi-coding", "openrouter", "opencode"),
     "claude-opus-5-5": ("ccapi", "anthropic", "openrouter"),
-    "claude-fable-5-1": ("ccapi", "anthropic", "openrouter"),
     "claude-sonnet-5-5": ("ccapi", "anthropic", "openrouter"),
     "claude-haiku-5-5": ("ccapi", "anthropic", "openrouter"),
     # Recognition-only: no shipped chain names Claude Mythos 5.1, but a user
     # who asks for it still deserves "which of my providers serves this"
     # answered rather than unknown. The parity gate lists it explicitly.
-    "claude-mythos-5-1": ("ccapi", "anthropic", "openrouter"),
     # Recognition-only: no shipped chain names the Highspeed tier. Moonshot's
     # own API (`kimi-coding` in Hermes) is the one family observed serving it
     # (2026-10-24); OpenRouter and OpenCode list only the base id.
@@ -464,7 +454,6 @@ HERMES_MIXTURE_ALIAS_PROVIDER_FAMILIES: dict[str, tuple[str, ...]] = {
     # Recognition-only, retired generations (left the shipped chains on
     # 2026-09-11): a machine-level chain override may still name them, and
     # that operator deserves "which of my providers serves this" answered.
-    "claude-fable-5": ("ccapi", "anthropic", "openrouter"),
     "deepseek-v3.2": ("deepseek", "openrouter", "opencode"),
     "glm-5.2": ("zai", "openrouter", "opencode"),
     "glm-5.2-ultrafast": ("zai", "openrouter", "opencode"),
@@ -1502,9 +1491,6 @@ APPROX_PRICE_PER_MTOK: dict[str, tuple[float, float]] = {
     # 4/20; cache read 0.05x input (APPROX_CACHE_READ_RATIO below). Cache
     # write, Batch, and fast-mode rates stay in `model_contracts.py`.
     "claude-opus-5-5": (4.0, 20.0),
-    "claude-fable-5": (10.0, 50.0),
-    "claude-fable-5-1": (10.0, 50.0),
-    "claude-mythos-5-1": (10.0, 50.0),
     "claude-sonnet-5": (2.0, 10.0),
     # Anthropic list price (platform.claude.com pricing, read 2026-10-01):
     # Sonnet 5.5 2/10. The same page says Sonnet 5's 2/10 launch price is now
@@ -1749,8 +1735,6 @@ APPROX_CACHE_READ_RATIO: dict[str, float] = {
     # and the pricing page, read 2026-10-13).
     "claude-opus-5-5": 0.05,
     "claude-sonnet-5-5": 0.05,
-    "claude-fable-5-1": 0.025,
-    "claude-mythos-5-1": 0.025,
     # DeepSeek V4.1 Flash cache hit 0.006 vs cache miss 0.30 per MTok input
     # (api-docs.deepseek.com/quick_start/pricing, 2026-09); the Ultrafast
     # serving of the same model carries the same cache-hit ratio, or a run on
@@ -1817,7 +1801,7 @@ _DEFAULT_CACHE_READ_RATIO = 0.1
 # follow ("Chain customization is a config edit, not a source edit").
 #
 #   {"schema_version": "model_price_overrides/v1",
-#    "models": {"claude-fable-5-1": {"input_per_mtok": 8.0,
+#    "models": {"MODEL_ID": {"input_per_mtok": 8.0,
 #                                    "output_per_mtok": 40.0,
 #                                    "cache_read_ratio": 0.025}}}
 #

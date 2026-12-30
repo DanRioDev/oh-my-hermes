@@ -110,7 +110,7 @@ HIGH_EFFORT_CALIBRATIONS: Final[dict[str, str]] = {
 
 # Calibration for the MAIN agent — the one COMPOSING the split, the unit
 # prompts, and the briefings — keyed by ITS OWN model family. The user picks
-# what Hermes runs on (a claude-family fable/opus, a gpt-family sol/terra, a
+# what Hermes runs on (a claude-family opus, a gpt-family sol/terra, a
 # gemini, a kimi, a qwen, ...), and each family fails composition differently: the
 # guidance counters the composer's own defaults, never the subagents'.
 # Same key set as HIGH_EFFORT_CALIBRATIONS (parity-tested) so no family gets
@@ -301,7 +301,7 @@ def _calibration_family(model: str) -> str:
     head, vendor, tail = key.partition("anthropic.")
     if vendor and tail and (not head or (head.endswith(".") and head[:-1].isalpha())):
         key = tail
-    if key in {"opus", "sonnet", "haiku", "fable", "mythos"}:
+    if key in {"opus", "sonnet", "haiku", "mythos"}:
         return "claude"
     if key.startswith("openai-gpt-image-"):
         return "generic"

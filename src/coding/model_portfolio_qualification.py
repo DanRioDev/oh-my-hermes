@@ -90,10 +90,6 @@ QUALIFICATION_HOLDS: Final[dict[str, dict[str, object]]] = {
 # forensics, synthesize) were added on 2026-10-28 from the owner's published
 # recipe; every slot they add is editorial and unmeasured.
 RECOMMENDATION_DECISIONS: Final[dict[str, tuple[str, ...]]] = {
-    "claude-fable-5-1": (
-        "categories:architect", "categories:artistry", "categories:capable",
-        "categories:visual-engineering", "role_suggestions:main",
-    ),
     "claude-haiku-5-5": ("categories:quick", "categories:simple-work"),
     "claude-opus-5-5": (
         "categories:architect", "categories:artistry", "categories:capable", "categories:deep",

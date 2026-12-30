@@ -65,7 +65,6 @@ class ParityTests(unittest.TestCase):
     # The retired generations (owner decision, 2026-09-11) sit here for the
     # same reason: a machine-level chain override may still name them.
     _RECOGNITION_ONLY_ALIAS_FAMILIES: dict[str, tuple[str, ...]] = {
-        "claude-mythos-5-1": ("ccapi", "anthropic", "openrouter"),
         # Onboarded 2026-10-27 ahead of any chain placement.
         "gpt-6.1-terra": ("openai-codex", "openai", "openrouter"),
         # Onboarded 2026-10-24; no shipped chain names the Highspeed tier.
@@ -77,7 +76,6 @@ class ParityTests(unittest.TestCase):
         # The versioned spelling of the shipped `deepseek-flash` pointer;
         # gateways serve it under this id.
         "deepseek-v4.1-flash": ("deepseek", "openrouter", "opencode"),
-        "claude-fable-5": ("ccapi", "anthropic", "openrouter"),
         "deepseek-v3.2": ("deepseek", "openrouter", "opencode"),
         "glm-5.2": ("zai", "openrouter", "opencode"),
         "glm-5.2-ultrafast": ("zai", "openrouter", "opencode"),
@@ -210,16 +208,16 @@ class ServingRuleTests(unittest.TestCase):
     def test_vendor_provider_serves_only_its_families(self) -> None:
         zai = _entitlements({"zai": "zai"})
         self.assertTrue(alias_is_served("glm-5.3", zai))
-        self.assertFalse(alias_is_served("claude-fable-5-1", zai))
+        self.assertFalse(alias_is_served("claude-opus-5-5", zai))
         self.assertFalse(alias_is_served("kimi-k3", zai))
 
     def test_gateway_and_unknown_serve_everything(self) -> None:
         for kind in ("gateway", "unknown", "openrouter", "opencode"):
             with self.subTest(kind=kind):
-                self.assertTrue(alias_is_served("claude-fable-5-1", _entitlements({"p": kind})))
+                self.assertTrue(alias_is_served("claude-opus-5-5", _entitlements({"p": kind})))
 
     def test_fail_open_without_providers_or_catalog_knowledge(self) -> None:
-        self.assertTrue(alias_is_served("claude-fable-5-1", _entitlements({})))
+        self.assertTrue(alias_is_served("claude-opus-5-5", _entitlements({})))
         self.assertTrue(alias_is_served("some-new-model", _entitlements({"zai": "zai"})))
 
     def test_explicit_route_decides_before_families(self) -> None:
@@ -297,7 +295,7 @@ class ChainSurfaceConsistencyTests(unittest.TestCase):
             # unserved in shipped order (Opus 5.5 before Fable 5.1).
             self.assertEqual(architect["chain"][0]["model"], "gpt-6-astra")
             self.assertEqual(architect["chain"][1]["model"], "claude-opus-5-5")
-            self.assertEqual(architect["chain"][2]["model"], "claude-fable-5-1")
+            self.assertEqual(architect["chain"][2]["model"], "kimi-k3.1-pro")
             self.assertTrue(architect["chain"][0]["served"])
             for entry in architect["chain"][1:]:
                 self.assertFalse(entry["served"], entry)
@@ -305,7 +303,7 @@ class ChainSurfaceConsistencyTests(unittest.TestCase):
             with redirect_stdout(out):
                 _print_state(state)
             self.assertIn(
-                "architect: gpt-6-astra:xhigh, claude-opus-5-5:xhigh, claude-fable-5-1:xhigh, kimi-k3.1-pro:xhigh",
+                "architect: gpt-6-astra:xhigh, claude-opus-5-5:xhigh, kimi-k3.1-pro:xhigh",
                 out.getvalue(),
             )
             self.assertIn("(reordered by this machine's providers)", out.getvalue())
@@ -328,7 +326,7 @@ class ChainSurfaceConsistencyTests(unittest.TestCase):
             )
             self.assertEqual(routed["status"], "routed", routed)
             self.assertEqual(routed["applied"]["alias"], "gpt-6-astra")
-            for expected in ("claude-opus-5-5", "claude-fable-5-1", "kimi-k3.1-pro"):
+            for expected in ("claude-opus-5-5", "kimi-k3.1-pro"):
                 fallback = json.loads(
                     omh_delegate_route_handler({"action": "fallback", "category": "architect", **common}, **host)
                 )

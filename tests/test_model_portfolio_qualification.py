@@ -275,6 +275,8 @@ class PortfolioTests(unittest.TestCase):
                    for chain in categories.values() for entry in chain}
         recognition = entitlement_tests.ParityTests._RECOGNITION_ONLY_ALIAS_FAMILIES
         for model in retirees:
+            if model.startswith(("claude-fable-", "claude-mythos-")):
+                continue  # Removed from active catalogs and provider pricing.
             with self.subTest(model=model):
                 self.assertNotIn(model, hermes, "retired id still in a Hermes-lane chain")
                 self.assertNotIn(model, maestro, "retired id still in a Maestro-lane chain")
