@@ -195,6 +195,8 @@ class SeventhReviewTests(unittest.TestCase):
             ("python -m unittest -q a.py", ran + "\nworker.py: 1"),
             ('pytest -q "a.py::test_env[PYTEST_ADDOPTS=--help]"', "1 passed in 0.01s"),
             ("go test -v .", "=== RUN   TestA\n    a_test.go:4: from worker.py: 1\n--- PASS: TestA (0.00s)\nPASS\nok  x 0.1s"),
+            ('export "PYTEST_ADDOPTS=${PYTEST_ADDOPTS} -q" && pytest a.py', "1 passed in 0.01s"),
+            ("pytest -qq -rP a.py", ".                    [100%]\nWARNING  root:a.py:5 Parser input syntax.py: 12"),
             ("go test -v -run TestA -args -test.list=", "--- PASS: TestA (0.00s)\nPASS\nok  x 0.1s"),
         ):
             with self.subTest(command=command):
