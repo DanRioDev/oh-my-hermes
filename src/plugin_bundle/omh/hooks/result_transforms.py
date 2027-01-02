@@ -113,6 +113,7 @@ from ..output_compactor import compact_large_tool_output
 from ..persistent_worker import _inside_execute_code_sandbox
 from ..prompt_profile import session_prompt_settings
 from ..remote_wait_nudge import annotate_remote_wait, honest_stop_output, silence_token
+from ..skill_retirements import retirement_pointer
 from ..syntax_check import annotate_edit_syntax_error
 from ..truncated_read_recovery import annotate_truncated_read_recovery
 from .diff_presentation import transform_tool_result as _pad_diff_result
@@ -179,6 +180,26 @@ def transform_tool_result(**kwargs: Any) -> str | None:
     return out
 
 
+def _retired_skill_result(kwargs: dict[str, Any]) -> str | None:
+    """A failed `skill_view` of a retired skill, with the line naming its successor; else None.
+
+    Only a failure: a copy the person edited stays installed, and loads as it is.
+    """
+    args = kwargs.get("args")
+    if kwargs.get("tool_name") != "skill_view" or not isinstance(args, dict):
+        return None
+    pointer = retirement_pointer(str(args.get("name") or ""))
+    if not pointer:
+        return None
+    try:
+        result = json.loads(kwargs.get("result") or "")
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if not isinstance(result, dict) or result.get("success") is not False:
+        return None
+    return json.dumps({**result, "omh_retired_skill": pointer}, ensure_ascii=False)
+
+
 def _transform_tool_result(**kwargs: Any) -> str | None:
     session_id = str(kwargs.get("session_id", "") or "")
     settings = session_prompt_settings(kwargs.get("hermes_home"), session_id)
@@ -194,6 +215,10 @@ def _transform_tool_result(**kwargs: Any) -> str | None:
         if refused is not None:
             annotated = refused
             kwargs = {**kwargs, "result": refused}
+    pointed = _retired_skill_result(kwargs)
+    if pointed is not None:
+        annotated = pointed
+        kwargs = {**kwargs, "result": pointed}
     nudged = None if not settings.work_nudges else annotate_engagement_nudge(
         tool_name=kwargs.get("tool_name"),
         result=kwargs.get("result"),
