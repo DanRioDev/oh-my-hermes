@@ -5539,6 +5539,21 @@ chats, but not Hermes' own terminal chat (`hermes`).
   still wakes its owner. Nothing is stopped, restarted or repaired; the worker's
   known ways to send or run a job are refused, a script it writes itself is not
   looked into.
+- Bot Mode needs no setting. A new or updated install with something connected
+  shows what it does and what it found, on the terminal's launch screen or under
+  a reply to you, and asks once. Reply `yes` to turn it on; anything else, or
+  nothing, leaves it off until you ask to `turn on bot mode`. Before the yes it
+  only checks which sources exist. After it, a half-hourly check without a model
+  reads them on this machine, read-only: the saved output of your scheduled jobs,
+  WhatsApp groups, notifications, the calendar, and feeds described by
+  `<hermes home>/bot-mode/sources/<name>.json`
+  (`{"name", "feed", "private", "unlock"}`; the feed is JSON lines of
+  `{"id", "title", "text", "next"}`). Direct chats and iMessage stay out until you
+  say `include messages` or `include whatsapp direct chats`. One look files at
+  most 3 cards and reports in Bot Chat; with nothing new it says nothing. The
+  quiet hours of `stewardship_quiet` apply. Say `pause bot mode`, `turn off bot
+  mode` or `stop watching <name>` in chat. Nothing is sent, spent, booked,
+  merged, released or deleted without your yes.
 - An objective with a number, such as "get the start time below a second", is an
   Outcome. The chat proposes a command of your project that prints the number, a
   target and a budget in tokens for all runs together; OMH measures and shows

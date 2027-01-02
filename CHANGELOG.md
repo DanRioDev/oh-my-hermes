@@ -26,6 +26,10 @@ All notable changes will be documented here.
   The screen is in English and Korean. It also fixes the plugin list that stayed empty
   with the packaged Hermes.
 
+- **Bot Mode: say yes once and OMH looks after what is open.** OMH shows what it
+  found on your machine and asks. After your yes it reads those sources locally,
+  prepares next steps as cards and reports in Bot Chat, across restarts. Before
+  the yes it reads nothing, and it never sends, spends or deletes without you.
 - **omher 1.5.1.** OMH Swarm splits a goal into tickets for local and connected SSH bots.
   Follow the work in the sidebar, steer a ticket from the board, and have a separate bot
   check the results. Retrying a rejected ticket keeps unrelated results intact.

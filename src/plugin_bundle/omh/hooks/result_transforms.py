@@ -99,7 +99,7 @@ from ..code_mode_guidance import annotate_execute_code_result
 from ..delegation_ledger import annotate_refused_continue
 from ..delegation_snapshot import appended, messenger_snapshot
 from ..engagement_nudges import annotate_engagement_nudge
-from .. import change_checks, claim_guard, main_session, run_reliability, runtime_paths
+from .. import bot_mode, change_checks, claim_guard, main_session, run_reliability, runtime_paths
 from ..kanban_readback import KANBAN_READBACK_TOOLS, transform_kanban_readback
 from .. import local_session_status
 from ..local_long_horizon import check_false_completion, record_local_tool_outcome
@@ -376,9 +376,10 @@ def transform_llm_output(**kwargs: Any) -> str | None:
     if guard_outcome.notice and isinstance(reply, str) and not silence_token(reply):
         # Appended, never rewritten: preserves streamed prefix and skips [SILENT] markers.
         changed = appended(reply, guard_outcome.notice)
-    if changed is None:
-        return stripped
-    return changed
+    final = stripped if changed is None else changed
+    # Last, on the finished text: the host takes one `transform_llm_output` answer, so Bot Mode shares this hook.
+    offered = bot_mode.with_offer(**{**kwargs, "response_text": kwargs.get("response_text") if final is None else final})
+    return final if offered is None else offered
 
 
 def _transform_reply(*, strip_legacy: bool, **kwargs: Any) -> str | None:

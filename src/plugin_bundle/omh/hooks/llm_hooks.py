@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ..text_fold import routing_text_scope
-from .. import main_session, persistent_worker, runtime_paths
+from .. import main_session, open_goals, persistent_worker, runtime_paths
 
 from collections import Counter
 from collections.abc import Iterator, Mapping
@@ -879,12 +879,17 @@ def pre_llm_call(**kwargs) -> dict[str, object] | None:
     marker instruction, inside the same fence; and, with the opt-in next-prompt
     suggestion in `hermes` mode, its one-line instruction (`next_prompt`).
     """
-    opened = main_session.open_turn(display_kind=_turn_display_kind(kwargs.get("conversation_history")), **kwargs) or {}
-    if opened.get("action") or opened.get("alone"):
+    display_kind = _turn_display_kind(kwargs.get("conversation_history"))
+    opened = main_session.open_turn(display_kind=display_kind, **kwargs) or {}
+    bot = main_session._safe(open_goals.bot_turn, {**kwargs, "display_kind": display_kind}, failed="") or ""
+    if opened.get("action"):
         return opened
+    if opened.get("alone"):
+        return _with_room_instruction(opened, bot)
     optional_graph: list[str] = []
     payload = _with_room_instruction(_turn_context(optional_graph=optional_graph, **kwargs), _room_instruction(kwargs))
     payload = _with_room_instruction(payload, opened.get("context", ""))
+    payload = _with_room_instruction(payload, bot)
     payload = _with_room_instruction(payload, media_instruction(parent_session_id=kwargs.get("parent_session_id")))
     payload = _with_room_instruction(payload, _next_prompt_instruction(kwargs))
     # Price the final fence, joins and late instructions, not just the note.

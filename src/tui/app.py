@@ -128,6 +128,7 @@ import unicodedata
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TextIO
 from concurrent.futures import Future
 
+from ..plugin_bundle.omh import bot_mode
 from ..plugin_bundle.omh.hud_text import elapsed_text
 from ..plugin_bundle.omh.next_prompt import MODE_HERMES, state_suggestion, suggest_mode
 from ..commands.theme_picker import (
@@ -3372,6 +3373,7 @@ class App(ModesMixin, AgentViewMixin, PersistentMixin):
         # hint saying the same with Hermes' terminal command is left out then.
         stale = relaunched and self._gateway_left_on_old_code()
         self._say_gateway_health(skip_stale=stale)  # under a resumed session's history, where the launch's screen ends
+        self._offer_bot_mode()  # a resumed launch too: after an update that is the usual one
         if stale:
             self.transcript.add_notice(GATEWAY_UPDATE_NOTICE, NOTICE_WARN)
         self._redeliver(result.get("open_requests"))
@@ -3665,6 +3667,18 @@ class App(ModesMixin, AgentViewMixin, PersistentMixin):
             self.whats_new = __version__
         elif read_shown(home) != __version__:
             record_shown(home, __version__)
+
+    def _offer_bot_mode(self) -> None:
+        """Bot Mode's offer at launch, once per Hermes home and only where a source is there (`plugin_bundle/omh/bot_mode.py`)."""
+        home, user = self.environ.get("HERMES_HOME", ""), self.environ.get("HOME", "")
+        if not (home or user):
+            return
+        try:
+            text = bot_mode.offer(bot_mode.root_of(Path(home) if home else Path(user) / ".hermes"))
+        except OSError:  # an offer that cannot be recorded is not shown, and the session still starts
+            return
+        if text:
+            self.transcript.add_notice(text.replace("**", ""), NOTICE_WARN)  # a notice is plain text
 
     def _start_update_check(self) -> None:
         """Name a newer release beside the badge: the one kept under the OMH home at once, and npm's latest, asked on

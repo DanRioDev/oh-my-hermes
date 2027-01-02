@@ -320,6 +320,7 @@ _AWARENESS_TAGS: tuple[str, ...] = (
     "[OMH Awareness]",
     "[OMH board readback]",
     "[OMH board]",
+    "[OMH Bot Mode]",
     "[OMH Capability Off]",
     "[OMH capability policy]",
     "[OMH Code-Mode Discipline]",

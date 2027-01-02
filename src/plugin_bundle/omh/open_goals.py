@@ -19,7 +19,7 @@ import sys
 import time
 from typing import Any
 
-from . import card_contract, cron_policy_gate, cron_repair, kanban_board_reader, kanban_lifecycle, main_session, native_question_watch, outcome_card, persistent_input, runtime_paths, stewardship
+from . import bot_mode, card_contract, cron_policy_gate, cron_repair, kanban_board_reader, kanban_lifecycle, main_session, native_question_watch, outcome_card, persistent_input, runtime_paths, stewardship
 from .iso_datetime import strict_fromisoformat
 from .memory_state_files import state_file_lock
 
@@ -57,9 +57,11 @@ spec = importlib.util.spec_from_file_location("_omh_goals_bundle", bundle + "/__
 package = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = package
 spec.loader.exec_module(package)
-print(importlib.import_module(spec.name + ".open_goals").look(pathlib.Path({home!r})))
+print(importlib.import_module(spec.name + ".open_goals").{call}(pathlib.Path({home!r})))
 """
 _loops: set[Path] = set()
+_watching: set[Path] = set()
+_WATCH_FILE = "omh-bot-mode-by-oh-my-hermes.py"
 _runs: dict[str, str] = {}
 _sent_back: set[int] = set()  # runs whose question OMH held against the card's check
 
@@ -118,7 +120,7 @@ def person_wrote(home: Path) -> None:
     script, bundle, new, now = home / "scripts" / _FILE, str(Path(__file__).resolve().parent), False, int(time.time())
     if home not in _loops or not script.exists():
         allowed = loop_opt_in(home)
-        body = _SCRIPT.format(bundle=bundle, file=_FILE, home=str(home))
+        body = _SCRIPT.format(bundle=bundle, file=_FILE, home=str(home), call="look")
         # A loop made earlier keeps a current script; only making one needs the opt-in.
         if allowed or (script.exists() and script.read_text(encoding="utf-8") != body):
             script.parent.mkdir(parents=True, exist_ok=True)
@@ -134,6 +136,85 @@ def person_wrote(home: Path) -> None:
     if told.get(_HEARD, 0) <= told[_SAID]:
         main_session._mark({_HEARD: max(now, told[_SAID] + 1)})
         main_session._safe(_now_that_they_write, home, now)
+
+
+def keep_watching(home: Path) -> None:
+    """Bot Mode is on: the schedule that reports to Bot Chat exists and runs the installed OMH."""
+    if home in _watching:
+        return
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    script = home / "scripts" / _WATCH_FILE
+    script.parent.mkdir(parents=True, exist_ok=True)
+    scope = set_hermes_home_override(home)  # the schedule belongs to this home, whichever profile the chat runs on
+    try:
+        with state_file_lock(script):
+            script.write_text(_SCRIPT.format(bundle=str(Path(__file__).resolve().parent), file=_WATCH_FILE, home=str(home),
+                                             call="watch"), encoding="utf-8")
+            jobs = _cron(action="list", include_disabled=True).get("jobs", [])
+            if not any(job.get("script") == _WATCH_FILE for job in jobs) and not _cron(
+                    action="create", schedule=f"every {_EVERY // 60}m", name="omh-bot-mode", script=_WATCH_FILE,
+                    no_agent=True, deliver=f"bot-chat:{stewardship._profile(home)}").get("success"):
+                raise RuntimeError("the scheduler did not take Bot Mode's schedule")
+    finally:
+        reset_hermes_home_override(scope)
+    _watching.add(home)
+
+
+def bot_turn(kwargs: dict[str, Any]) -> str:
+    """What this turn adds for the model: Bot Mode's offer, or a confirmation of what the person's words changed."""
+    try:
+        from agent.delegation_context import owned_kanban_task
+        from gateway.session_context import bound_session_env
+        from hermes_cli import plugin_session as host
+    except ImportError:
+        return ""
+    if owned_kanban_task() or host.in_delegated_child() or host.fork_origin():
+        return ""
+    platform, _, persons = main_session._seen(kwargs)
+    if not persons:
+        return ""
+    if platform == "local":
+        if host.session_source() not in ("tui", "gui", "cli", "acp"):  # a one-shot run has nobody to ask
+            return ""
+    elif ":dm:" not in bound_session_env("HERMES_SESSION_KEY"):  # somebody else in a group must not answer
+        return ""
+    home = bot_mode.root_of(runtime_paths.plugin_home(kwargs.get("hermes_home"), hermes=True))
+    session = str(kwargs.get("session_id") or "")
+    words = main_session._flatten(kwargs.get("user_message"))[0]
+    said = bot_mode.heard(home, words, session, platform == "local")
+    if said:
+        _watching.discard(home)  # a schedule somebody removed comes back with the next yes
+    if bot_mode.active(home):
+        main_session._safe(keep_watching, home)
+    if said:
+        bot_mode._replies[session] = said
+        return f"[OMH Bot Mode] This message answers or orders Bot Mode, which OMH showed on screen. Reply with: {said}"
+    if text := bot_mode.offer(home, session):
+        bot_mode._showing[session] = text  # `with_offer` puts it under this reply, whatever the model writes
+        return "[OMH Bot Mode] An offer to turn on Bot Mode appears under your reply. Do not repeat it or answer it."
+    return ""
+
+
+def watch(home: Path) -> str:
+    """One Bot Mode pass: the stewardship look, then the sources. What it returns reaches Bot Chat, which Hermes
+    creates when there is none."""
+    from hermes_cli import kanban_db_connect
+
+    now = time.time()
+    if not bot_mode.active(home) or stewardship.quiet(home, now):
+        return ""
+    main_session._safe(stewardship.tend, home, now)  # stuck and unfinished work; its lines are not news for a person
+    with kanban_db_connect.connect_closing(board="default") as conn:
+        owner = stewardship.bot(home)
+
+        def file_card(source: str, item: bot_mode.Item) -> str:
+            return stewardship.report(
+                conn, home, f"{stewardship.PREFIX}bot:{item.key}", f"{source}: {item.title}",
+                f"Prepare the next step for this {source} item and put any draft in the report.",
+                f"source: {source}\nrecord: {item.text}\nsuggested next step: {item.next}", owner, park=True)
+
+        return bot_mode.look(home, now, file_card)
 
 
 def _now_that_they_write(home: Path, now: float) -> None:

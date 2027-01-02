@@ -9,7 +9,7 @@ import sqlite3
 import unittest
 from unittest import mock
 
-from omh.plugin_bundle.omh import card_contract, kanban_lifecycle, main_session, open_goals, stewardship
+from omh.plugin_bundle.omh import bot_mode, card_contract, kanban_lifecycle, main_session, open_goals, stewardship
 import test_cron_repair as cron
 import test_open_goals as goals
 
@@ -63,6 +63,23 @@ class StewardshipCase(goals.GoalCase):
 
 @unittest.skipIf(kb is None, "Hermes is not installed")
 class StewardshipTests(StewardshipCase):
+    def test_a_first_bot_mode_card_waits_for_the_bot_chat_the_first_report_creates(self) -> None:
+        self.sql("DELETE FROM sessions")
+        feed = self.home / "tickets.jsonl"
+        feed.write_text(json.dumps({"id": "1", "title": "Ticket 1"}) + "\n", encoding="utf-8")
+        sources = self.home / "bot-mode" / "sources"
+        sources.mkdir(parents=True)
+        (sources / "tickets.json").write_text(json.dumps({"name": "tickets", "feed": str(feed)}), encoding="utf-8")
+        bot_mode._save(self.home, {"mode": "on"})
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            self.assertIn("Ticket 1", open_goals.watch(self.home))
+            [card] = self.filed(stewardship.PREFIX + "bot:")
+            self.assertEqual("blocked", card["status"])
+            self.session(BOT, "desktop", title="Bot Chat", idle=100)
+            open_goals.watch(self.home)
+        with kbc.connect_closing() as conn:
+            self.assertEqual([BOT], [sub["chat_id"] for sub in notify.list_notify_subs(conn, card["id"])])
+
     def one_report_answered(self, kind: str, owner: str) -> None:
         """One card for its owner; the worker's report wakes it, its answer is kept, and another look adds nothing."""
         self.look()
