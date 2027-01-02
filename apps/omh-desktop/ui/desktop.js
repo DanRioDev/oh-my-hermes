@@ -85,6 +85,7 @@ import { shortcutAllowed, shortcutFor, shortcutSheet, zoomShortcut } from "./sho
 import { preferences, setPreference, chooseSource } from "./preferences.js"
 import { agentWork } from "./agentWork.js"
 import { addressBar, linkMenu, visitLink } from "./links.js"
+import { followCut } from "./replyTiming.js"
 
 const modelCache = createModelCache()
 const app = $("#app")
@@ -3098,6 +3099,8 @@ async function act(element, shiftKey = false) {
         forgetReplies(s, c.stored, localStorage, req.row_id)
         c.messages = c.messages.slice(0, req.index)
         c.messages.push({ role: "user", history: false, text: edited, images: [], documents: [] })
+        // The turn can start before this reply, and then it was counted on the longer list.
+        followCut(c)
         c.queue = []
         c.queuePaused = false
         c.running = true
