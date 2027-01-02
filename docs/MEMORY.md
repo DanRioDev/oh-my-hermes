@@ -2704,7 +2704,12 @@ Hermes replays provider context for the rest of the session, the same brief
 trigger) would otherwise ride every later turn, so it is not rendered again. A
 brief raised again within the second the last one was served is a new brief and
 is served. `/new` and `/reset` start a new conversation and are served a
-still-due brief again; a same-conversation session rebind is not.
+still-due brief again; a same-conversation session rebind is not. The served
+mark is kept in the dreaming state under a digest of the session id
+(`brief_served`), so a provider Hermes rebuilds for the same conversation (a
+resume, a model switch, an evicted gateway agent) does not serve it again.
+`/resume` into another conversation reads that conversation's own mark. The 256
+most recently served sessions are kept.
 
 ### Per-profile dreaming state and the mode setting
 
