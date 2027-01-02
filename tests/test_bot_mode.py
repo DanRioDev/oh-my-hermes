@@ -115,20 +115,34 @@ class BotModeTests(unittest.TestCase):
         self.assertIsNone(bot_mode.with_offer(session_id="s1", response_text="hi"))
 
 
-def test_fresh_install_offers_bot_mode_and_stays_on_after_yes(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    home, feed = _install(tmp_path)
-    cards: list[str] = []
+    def test_fresh_install_offers_bot_mode_and_stays_on_after_yes(self) -> None:
+        cards: list[str] = []
 
-    def file_card(source: str, item: bot_mode.Item) -> str:
-        cards.append(item.key)
-        return "t_1"
+        def file_card(source: str, item: bot_mode.Item) -> str:
+            cards.append(item.key)
+            return "t_1"
 
-    offer = bot_mode.offer(home, "s1")
-    assert "tickets" in offer and "yes" in offer
-    assert bot_mode.look(home, time.time(), file_card) == "" and not cards
-    assert bot_mode.heard(home, "yes", "s1")
-    first = bot_mode.look(home, time.time(), file_card)
-    assert "Watching tickets." in first and "Next step:" in first and len(cards) == 1
-    assert bot_mode.look(home, time.time(), file_card) == "" and len(cards) == 1
-    assert bot_mode.active(home)  # read from disk: a restart keeps it
+        offer = bot_mode.offer(self.home, "s1")
+        self.assertIn("tickets", offer)
+        self.assertIn("yes", offer)
+        self.assertEqual("", bot_mode.look(self.home, time.time(), file_card))
+        self.assertEqual([], cards)
+        self.assertTrue(bot_mode.heard(self.home, "yes", "s1"))
+        first = bot_mode.look(self.home, time.time(), file_card)
+        self.assertIn("Watching tickets.", first)
+        self.assertIn("Next step:", first)
+        self.assertEqual(1, len(cards))
+        self.assertEqual("", bot_mode.look(self.home, time.time(), file_card))
+        self.assertEqual(1, len(cards))
+        self.assertTrue(bot_mode.active(self.home))  # read from disk: a restart keeps it
+
+    def test_a_yes_keeps_hermes_running_or_names_the_one_step(self) -> None:
+        try:
+            from hermes_cli import gateway_setup_service as service
+        except ImportError:
+            self.skipTest("drives Hermes' own service installer")
+        from omh.plugin_bundle.omh import open_goals
+
+        with mock.patch.object(service, "ensure_gateway_service", side_effect=SystemExit(1)) as asked:
+            self.assertFalse(open_goals.keep_running(self.home))
+        asked.assert_called_once_with(context="setup", install=True)

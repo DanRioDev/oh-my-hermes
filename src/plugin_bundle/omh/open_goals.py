@@ -161,6 +161,22 @@ def keep_watching(home: Path) -> None:
     _watching.add(home)
 
 
+def keep_running(home: Path) -> bool:
+    """A yes keeps Hermes' background service on, so Bot Mode reports with no screen open and after a restart.
+    Hermes installs it (a no-op when it already runs) and may refuse; then the person is told the one step."""
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    scope = set_hermes_home_override(home)
+    try:
+        from hermes_cli.gateway_setup_service import ensure_gateway_service
+
+        return ensure_gateway_service(context="setup", install=True)
+    except (Exception, SystemExit):  # Hermes' installers exit on a refusal; a chat turn must survive it
+        return False
+    finally:
+        reset_hermes_home_override(scope)
+
+
 def bot_turn(kwargs: dict[str, Any]) -> str:
     """What this turn adds for the model: Bot Mode's offer, or a confirmation of what the person's words changed."""
     try:
@@ -187,6 +203,8 @@ def bot_turn(kwargs: dict[str, Any]) -> str:
         _watching.discard(home)  # a schedule somebody removed comes back with the next yes
     if bot_mode.active(home):
         main_session._safe(keep_watching, home)
+        if said and not keep_running(home):
+            said += " One step left: run `hermes gateway install`, so it keeps working with no screen open."
     if said:
         bot_mode._replies[session] = said
         return f"[OMH Bot Mode] This message answers or orders Bot Mode, which OMH showed on screen. Reply with: {said}"

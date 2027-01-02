@@ -242,7 +242,7 @@ def offer_text(sources: list[Source]) -> str:
                        + ("" if s.read else " (needs one step)") for s in sources)
     return ("**Bot Mode** (OMH)\n"
             "It watches what is already connected, keeps track of what is open, prepares next steps ahead, "
-            "does the safe local part and reports in your Bot Chat. It keeps going after restarts, with nothing to set up.\n"
+            "does the safe local part and reports in your Bot Chat. A yes also turns on Hermes' background service, so it keeps going with no screen open and after restarts. Nothing to set up.\n"
             f"Found here: {listed}.\n"
             "Never without your yes: sending, spending, booking, merging, releasing, deleting. Direct chats, iMessage and "
             "dating stay out unless you include them (say \"include messages\"). Until you say yes it reads nothing and costs nothing.\n"
