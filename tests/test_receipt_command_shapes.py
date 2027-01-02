@@ -179,6 +179,10 @@ class SeventhReviewTests(unittest.TestCase):
             ('pytest "with space/a.py"', "with space/a.py: 1"),
             ("export PYTEST_ADDOPTS=--markers && pytest a.py", "@pytest.mark.trylast: mark a hook"),
             ("go test -list=. .", "TestA\nok  x 0.1s"),
+            ('export PYTEST_ADDOPTS="$PYTEST_ADDOPTS -q" && python -m pytest a.py', "@pytest.mark.trylast: mark a hook"),
+            ("python -m pytest a.py", "@pytest.mark.trylast: mark a hook"),
+            ("pytest a.py", "------ fixtures defined from _pytest.capture ------\ncapsys"),
+            ("pytest a.py", "usage: pytest [options] [file_or_dir]"),
             ("go test -v -run ^TestA$ .", "=== RUN   TestA\n--- SKIP: TestA (0.00s)\nPASS\nok  x 0.1s"),
         ):
             with self.subTest(command=command, output=output):

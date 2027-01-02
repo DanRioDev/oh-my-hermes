@@ -1452,6 +1452,9 @@ def _only_skipped(output: str) -> bool:
     """Output that reports skips or zero tests with no passing check on a non-skip line."""
     if not output.strip():
         return False
+    # A marker, fixture or usage listing (an inherited PYTEST_ADDOPTS can ask for one) ran nothing.
+    if re.search(r"(?m)^(?:@pytest\.mark\.\w|-+ fixtures defined from |usage: .*pytest)", output) and not re.search(r"\b[1-9]\d* passed\b", output):
+        return True
     if _ZERO_TESTS_RE.search(output) or re.search(r"No tests? (?:files )?(?:were )?found|\A\s*[sx]+(?:\s+\[[ \d/%]+\])?\s*\Z", output):
         return True
     if _NOTHING_PASSED_RE.search(output) and not re.search(r"\b[1-9]\d* passed\b", output):
