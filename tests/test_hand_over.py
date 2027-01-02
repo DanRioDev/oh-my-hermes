@@ -22,6 +22,8 @@ from omh.paths import OmhPaths
 from omh.plugin_bundle.omh import card_contract, main_session
 from omh.runtime.artifacts import update_state
 
+import _run_temp  # noqa: F401  (private temp directory for this run)
+
 try:
     from hermes_cli.config import load_config
     from tools import toolsets as hermes
@@ -479,7 +481,7 @@ class AnswerTests(HandOverCase):
         self.asked.start()
 
     def test_no_answer_is_none(self) -> None:
-        for name, more in {"no Hermes": {}, "no such file": {"HERMES_PYTHON": str(self.root / "none")}}.items():
+        for name, more in {"no Hermes": {"HERMES_PYTHON": ""}, "no such file": {"HERMES_PYTHON": str(self.root / "none")}}.items():
             with self.subTest(name=name), mock.patch.dict(os.environ, {"PATH": "", "HOME": str(self.root), "USERPROFILE": str(self.root), **more}):
                 self.assertIsNone(places_with_board("", ["cli"], self.root))
 
