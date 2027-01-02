@@ -593,7 +593,8 @@ fn main() {
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("desktop-navigation")
                 .on_navigation(|view, url| {
-                    !links::is_app_window(view.label()) || links::main_navigation(url)
+                    !links::is_app_window(view.label())
+                        || links::app_navigation(&view.state::<preview::PreviewState>(), url)
                 })
                 .build(),
         )
