@@ -632,7 +632,7 @@ class AgentSkillsProjectionTests(unittest.TestCase):
             self.assertFalse(retired["references/b.md"].exists())
             self.assertEqual(retired["references/a.md"].read_bytes(), b"my edit\n")
             self.assertEqual(mine.read_bytes(), b"mine\n")
-            self.assertTrue(any("references/a.md" in warning for warning in status["warnings"]), status["warnings"])
+            self.assertTrue(any(str(retired["references/a.md"]) in warning for warning in status["warnings"]), status["warnings"])
 
     def test_hermes_source_discovery_does_not_mix_agent_projections(self):
         from omh.converter import discover_skill_files, convert_references_from_dir
@@ -714,7 +714,7 @@ class AgentSkillsProjectionTests(unittest.TestCase):
                 status, output, error = run_cli(command)
                 self.assertEqual(status, 0, error)
                 [kept] = json.loads(output)["kept_local_files"]
-                self.assertTrue(kept.endswith("ulw-work/SKILL.md"), kept)
+                self.assertTrue(Path(kept).as_posix().endswith("ulw-work/SKILL.md"), kept)
                 self.assertEqual(changed.read_bytes(), b"local repo mirror edit")
                 changed.unlink()
                 status, output, _ = run_cli(command)
