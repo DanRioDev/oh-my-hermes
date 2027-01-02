@@ -8,6 +8,7 @@ from typing import Final
 from .calibration import _calibration_family
 from .delegation_protocol import CHILD_PLATFORM
 from .local_runtime import is_local_profile_active
+from .prompt_profile import prompt_settings
 
 # The model at session start picks the entry, but Hermes freezes the section in
 # the system prompt and a `/model` switch or a fallback later runs another family
@@ -118,6 +119,8 @@ def main_calibration_section(session_info: object) -> str:
     if not isinstance(session_info, Mapping) or session_info.get("platform") == CHILD_PLATFORM:
         return ""
     model = str(session_info.get("model", "") or "")
+    if not prompt_settings(session_info.get("hermes_home"), model).calibration:
+        return ""
     family = _calibration_family(model)
     cloud_block = MAIN_SESSION_EXECUTION_CALIBRATIONS.get(family, "")
     if cloud_block:

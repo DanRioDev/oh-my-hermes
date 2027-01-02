@@ -2391,6 +2391,9 @@ sign that it did. To see what a turn was given, read the prefetch receipt
 (`omh memory status` shows the last one under `last_prefetch`; the full
 receipt is the file it names) or ask the model to recall.
 
+`recall_size` (`full` or `lean`) sets how many records such a turn is served;
+see [Prompt profile](HERMES_AGENT_INTEGRATION_RUNBOOK.md#prompt-profile).
+
 Tool recall reads `recall_mode` from the same profile `config.yaml` the
 provider reads: the profile home Hermes initialized the provider with, which
 it publishes in the session lens, not the tool process's `HERMES_HOME`. The

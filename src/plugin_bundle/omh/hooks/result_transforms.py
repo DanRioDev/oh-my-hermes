@@ -111,6 +111,7 @@ from ..next_prompt import BLOCK_ONLY_REPLY, without_next_prompt
 from ..omher_surface import omher_turn
 from ..output_compactor import compact_large_tool_output
 from ..persistent_worker import _inside_execute_code_sandbox
+from ..prompt_profile import session_prompt_settings
 from ..remote_wait_nudge import annotate_remote_wait, honest_stop_output, silence_token
 from ..syntax_check import annotate_edit_syntax_error
 from ..truncated_read_recovery import annotate_truncated_read_recovery
@@ -148,6 +149,7 @@ def transform_tool_result(**kwargs: Any) -> str | None:
     edit_note = change_checks.observe(
         session_id, str(kwargs.get("turn_id") or ""), str(kwargs.get("tool_name") or ""),
         kwargs.get("args"), kwargs.get("result"), kwargs.get("status"), _CODE_SUFFIXES,
+        advice=session_prompt_settings(kwargs.get("hermes_home"), session_id).method_notes,
     )
     out = _transform_tool_result(**kwargs)
     if session_id and kwargs.get("tool_name") not in KANBAN_READBACK_TOOLS and not _inside_execute_code_sandbox():
@@ -179,6 +181,7 @@ def transform_tool_result(**kwargs: Any) -> str | None:
 
 def _transform_tool_result(**kwargs: Any) -> str | None:
     session_id = str(kwargs.get("session_id", "") or "")
+    settings = session_prompt_settings(kwargs.get("hermes_home"), session_id)
     annotated = annotate_execute_code_result(
         tool_name=kwargs.get("tool_name"),
         result=kwargs.get("result"),
@@ -191,7 +194,7 @@ def _transform_tool_result(**kwargs: Any) -> str | None:
         if refused is not None:
             annotated = refused
             kwargs = {**kwargs, "result": refused}
-    nudged = annotate_engagement_nudge(
+    nudged = None if not settings.work_nudges else annotate_engagement_nudge(
         tool_name=kwargs.get("tool_name"),
         result=kwargs.get("result"),
         # The same arguments the recovery pass below reads, and the host
@@ -295,7 +298,7 @@ def _transform_tool_result(**kwargs: Any) -> str | None:
     # After remote-wait and shell round-end passes so both read untouched host fields and
     # any `omh_*` annotation keys survive alongside compacted `output`.
     # Not for a call of a script: code counts and parses that output, and a shortened one gives a wrong answer without an error.
-    compacted = None if _inside_execute_code_sandbox() else compact_large_tool_output(
+    compacted = None if _inside_execute_code_sandbox() or not settings.output_compactor else compact_large_tool_output(
         tool_name=kwargs.get("tool_name"),
         result=kwargs.get("result"),
         session_id=session_id,

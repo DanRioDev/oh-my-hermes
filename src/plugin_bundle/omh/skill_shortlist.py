@@ -31,6 +31,7 @@ session per candidate set (`claim_candidate_line`).
 from __future__ import annotations
 
 from collections import Counter, OrderedDict
+from collections.abc import Collection
 from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
@@ -672,13 +673,52 @@ def skill_candidates_for_turn(
     decided = decided_candidates(decided_workflows, installed)
     if suggestions.strip().lower() in {"off", "false", "no", "0"}:
         return decided
+    candidates = _ranked_for_turn(message, route_hint_payload, installed, allow_session_followup, suggestions)
+    if decided:
+        labels = {label for label, _ in decided}
+        candidates = decided + tuple(c for c in candidates if c[0] not in labels)[:MAX_CANDIDATES]
+    return candidates
+
+
+def gates_for_turn(
+    message: str,
+    gates: Collection[str],
+    *,
+    route_hint_payload: dict[str, object] | None = None,
+    installed: frozenset[str] | None = None,
+    allow_session_followup: bool = False,
+    suggestions: str = "",
+) -> tuple[str, ...]:
+    """The ``gates`` (workflow names) the candidate line would name for this request.
+
+    Read for their consent text, not as skills to load: one counts when the line names it for this install or for
+    the whole catalog, whether or not the message declines skills or the profile turned suggestions off.
+    """
+    index = _index()
+    if index is None or not message.strip():
+        return ()
+    pins = "" if suggestions.strip().lower() in {"off", "false", "no", "0"} else suggestions
+    names = {skill.label: skill.name for skill in index.skills}
+    listed = [
+        names[label]
+        for holds in dict.fromkeys((installed, None))
+        for label, _ in _ranked_for_turn(message, route_hint_payload, holds, allow_session_followup, pins)
+    ]
+    return tuple(name for name in dict.fromkeys(listed) if name in gates)
+
+
+def _ranked_for_turn(
+    message: str, route_hint_payload: dict[str, object] | None, installed: frozenset[str] | None,
+    allow_session_followup: bool, suggestions: str,
+) -> tuple[tuple[str, str], ...]:
+    """The lexical candidates of one turn, without what its route decided."""
     hints = (route_hint_payload or {}).get("hints")
     if isinstance(hints, list) and any(
         isinstance(hint, dict) and hint.get("id") == _DIRECT_INVOCATION_HINT_ID for hint in hints
     ):
-        return decided
+        return ()
     if plain_question(message) or (allow_session_followup and session_followup_question(message)):
-        return decided
+        return ()
     text = executable_routing_text(message)
     pins: tuple[str, ...] = ()
     if installed and suggestions and len(suggestions) <= 512:
@@ -693,9 +733,6 @@ def skill_candidates_for_turn(
         index = _index()
         loop_labels = {skill.label for skill in index.skills if skill.name == _GOAL_LOOP_SKILL} if index else set()
         candidates = tuple(candidate for candidate in candidates if candidate[0] not in loop_labels)
-    if decided:
-        labels = {label for label, _ in decided}
-        candidates = decided + tuple(c for c in candidates if c[0] not in labels)[:MAX_CANDIDATES]
     return candidates
 
 
@@ -815,6 +852,7 @@ __all__ = [
     "claim_candidate_line",
     "decided_candidates",
     "decided_skill_line",
+    "gates_for_turn",
     "hangul_ranking",
     "hangul_skill_candidates",
     "hangul_terms",

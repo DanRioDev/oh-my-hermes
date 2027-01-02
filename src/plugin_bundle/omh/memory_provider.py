@@ -130,6 +130,7 @@ from .memory_graph import (
 from .memory_messenger import CHANNEL, DIRECT, HermesAuthorization, MessengerConversation, classify_conversation, principal_identity, same_person
 from .memory_principals import PrincipalContractError, build_principal_context, derive_channel_ref, parse_principal_context
 from .project_identity import ProjectIdentityResolution, project_identity_root, resolve_project_identity
+from .prompt_profile import prompt_settings
 from .memory_prefetch_receipt import (
     build_prefetch_receipt,
     mark_prefetch_receipt_returned,
@@ -270,7 +271,9 @@ SYSTEM_BLOCKS_PACK_FLOOR_CHARS = 3_000
 # The recall selector's exclusions that leave a record eligible: the query or
 # the budget kept it out of this pack, not its lifecycle, scope or lens. Only
 # these (and the included records) may be listed under recent work.
-_RECENT_WORK_LIVE_EXCLUSIONS = frozenset({"no_query_overlap", "common_terms_only", "over_budget", "listed_this_session"})
+_RECENT_WORK_LIVE_EXCLUSIONS = frozenset(
+    {"no_query_overlap", "common_terms_only", "below_recall_floor", "over_budget", "listed_this_session"}
+)
 
 # Hermes sets these in a Kanban worker's environment
 # (`hermes_cli/kanban_db_dispatch.py`, the worker spawn). A worker is a CLI
@@ -317,6 +320,7 @@ class OmhMemoryProvider(_MemoryProviderBase):
         self._principal_context: dict[str, object] | None = None
         self._profile_ref = ""
         self._turn_ref = ""
+        self._turn_model = ""
         # Decided at `initialize` (`memory_surface_class`). Before it, as for
         # `omh memory dream --evaluate`, the caller is the operator's own CLI.
         # `_declared_class` is that decision; `_session_class` is this
@@ -1146,6 +1150,7 @@ class OmhMemoryProvider(_MemoryProviderBase):
 
     def on_turn_start(self, turn_number: int, message: str = "", **kwargs: Any) -> None:
         self._turn_ref = f"turn_{turn_number}"
+        self._turn_model = str(kwargs.get("model") or "")
         if self._conversation is not None:
             # Hermes passes the turn's author (`agent/turn_context.py`,
             # `_memory_turn_start_and_prefetch`): this turn is judged by it.
@@ -1484,6 +1489,8 @@ class OmhMemoryProvider(_MemoryProviderBase):
         # considers no record at all: nobody wrote it, and on a messenger it
         # posted the recall line anyway.
         unqueried = not _memory_query_split(self._query)[0]
+        # `recall_size: lean` (`prompt_profile`), by this turn's model.
+        lean_recall = prompt_settings(self._profile_home, self._turn_model).recall_size == "lean"
         owner_rows = snapshot._owner_rows
         origin_rows = owner_rows.origins if owner_rows is not None else snapshot.records
         prepared = prepare_prefetch_records(
@@ -1498,6 +1505,8 @@ class OmhMemoryProvider(_MemoryProviderBase):
             required_scope_kinds=prefetch_required_scope_kinds(self._project_resolution.identity),
             session_served=dict(self._recalled),
             index_fallback=True,
+            query_fallback=not lean_recall,
+            relevance_floor=lean_recall,
             _live_receipt=True,
             full_text_ids=origin_record_ids(origin_rows, self._conversation_session_ids()) | snapshot.pins,
             index_unqueried=unqueried,
@@ -2419,7 +2428,9 @@ def _askable_record_ids(pack: dict[str, Any]) -> set[str]:
         str(item.get("record_id", ""))
         for item in pack.get("excluded_records", [])
         if isinstance(item, dict)
-        and str(item.get("reason", "")) in {"no_query_overlap", "common_terms_only", "over_budget", "served_this_session"}
+        and str(item.get("reason", "")) in {
+            "no_query_overlap", "common_terms_only", "below_recall_floor", "over_budget", "served_this_session",
+        }
         and str(item.get("eligibility_reason", "")) == "eligible"
     )
     askable.discard("")
