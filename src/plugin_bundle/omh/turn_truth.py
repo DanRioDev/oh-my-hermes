@@ -841,7 +841,7 @@ def _record_terminal_unlocked(
         if _FAILED_FOOTER_RE.search(check_output) or (test_info[0] == "unittest" and not check_output.strip()):
             return
         # A redirect that left nothing to read may have hidden "Ran 0 tests", which older Pythons exit 0 on.
-        runs_tests = test_info[0] in {"unittest", "pytest"}
+        runs_tests = bool({"unittest", "pytest", "cargo"} & set(test_info[0].split("+")))
         if re.search(r">(?!&)", command) and (not check_output.strip() or runs_tests and not _proven_passes(check_output)):
             return
         head, targets = test_info
@@ -1125,12 +1125,12 @@ def _classify_omh_check(rest: list[str]) -> tuple[str, tuple[str, ...]] | None:
 
 # A runner asked about itself exits 0 having run no test.
 _INFO_ONLY = frozenset({"--help", "-h", "--version", "-V", "--dry-run"})
-_RUNS_NOTHING = _INFO_ONLY | {"--collect-only", "--co", "--setup-only", "--setup-plan", "--fixtures", "--markers", "--no-run", "--list", "-list", "-N", "-VV", "-vh"}
+_RUNS_NOTHING = _INFO_ONLY | {"--collect-only", "--co", "--setup-only", "--setup-plan", "--fixtures", "--markers", "--no-run", "--list", "-list", "--show-only", "--print-labels", "-N", "-VV", "-vh"}
 
 
 # Collection or setup only (also through a variable or `-o addopts=`), or a shell step that can skip the run.
 _NEVER_RUNS_RE: Final = re.compile(
-    r"PYTEST_ADDOPTS|collect-?only|--setup-(?:only|plan)|--listTests|(?:^|[;&|(]\s*)(?:eval|builtin|trap|set -n)\b|\(\s*exit\b|\$'|\[\[")
+    r"PYTEST_ADDOPTS=|(?<![\w-])(?:--collect-?only|--co)(?![\w-])|--setup-(?:only|plan)|--listTests|(?:^|[;&|(]\s*)(?:eval|builtin|trap|set -n)\b|\(\s*exit\b|\$'|\[\[(?:(?!\]\]).)*?(?:&&|\|\|)")
 # A runner's own closing failure line, whatever the exit code said.
 _FAILED_FOOTER_RE: Final = re.compile(r"(?m)^(?:FAILED \(|=+ (?:[^\n]*, )?[1-9]\d* (?:failed|errors?)\b[^\n]* in [\d.]+s)")
 # pytest ran and passed nothing.
@@ -1272,7 +1272,7 @@ _NODE_PASS_RE = re.compile(r"(?m)^(?:#|ℹ) pass [1-9]\d*$")
 _NODE_NO_FAIL_RE = re.compile(r"(?m)^(?:#|ℹ) fail 0$")
 _RUNNER_FAILURE_RE = re.compile(
     r"(?m)^(?:FAIL|FAILED)\b|\b[1-9]\d* (?:failed|errors?)\b|^not ok\b|^(?:#|ℹ) (?:fail|cancelled) [1-9]"
-    r"|Required test coverage|coverage threshold|^!{3,} |(?i:permission denied|no such file or directory|command not found)|No module named|(?i:exit|rc|status)(?i: code)?[ \t]*[=:][ \t]*[1-9]")
+    r"|Required test coverage|coverage threshold|^!{3,} |(?i:permission denied|no such file or directory|command not found)|No module named|^fatal: |\berror TS\d+|Traceback \(most recent call last\)|INTERNALERROR|(?i:exit|rc|status)(?i: code)?[ \t]*[=:][ \t]*[1-9]")
 
 
 def _shell_statements(command: str) -> list[tuple[list[str], str]] | None:
@@ -1338,12 +1338,16 @@ def _keeps_summary(stage: list[str]) -> bool:
 
 def _statuses_are_zero(echoes: list[str], output: str) -> bool:
     """Every status an `echo` printed from `$?` or PIPESTATUS reads 0."""
+    patterns: dict[str, int] = {}
     for echo in echoes:
         pieces = re.split(r"\$\?|\$\{PIPESTATUS\[\d\]\}", echo)
-        if len(pieces) == 1:
-            continue
-        printed = re.search("(?m)^" + r"(\d+)".join(map(re.escape, pieces)) + "$", output)
-        if not printed or any(int(code) for code in printed.groups()):
+        if len(pieces) > 1:
+            pattern = "(?m)^" + r"(\d+)".join(map(re.escape, pieces)) + "$"
+            patterns[pattern] = patterns.get(pattern, 0) + 1
+    # Echoes print last: a number a test printed earlier must not stand in for a status.
+    for pattern, count in patterns.items():
+        printed = list(re.finditer(pattern, output))[-count:]
+        if len(printed) < count or any(int(code) for match in printed for code in match.groups()):
             return False
     return True
 
@@ -1418,10 +1422,10 @@ def _classify_test_sequence(command: str, output: str) -> tuple[str, tuple[str, 
                     return None
                 log_file = target
             # Only unittest and pytest close with a summary that one broken file or package cannot leave green.
-            if info[0] not in {"unittest", "pytest"} | _DIRECT_CHECK_RUNNERS:
+            # A lint or type check here could fail unseen behind the sequence.
+            if info[0] not in {"unittest", "pytest"}:
                 return None
-            if info[0] not in _DIRECT_CHECK_RUNNERS:
-                matched.append(info)
+            matched.append(info)
         elif head == "echo" and _SAFE_ECHO_RE.fullmatch(" ".join(args)):
             echoes.append(" ".join(args))
         elif log_file and head in ("cat", "tail") and args[-1:] == [log_file] and (
@@ -1451,6 +1455,13 @@ def _only_skipped(output: str) -> bool:
     if _ZERO_TESTS_RE.search(output) or re.search(r"No tests? (?:files )?(?:were )?found|\A\s*[sx]+(?:\s+\[[ \d/%]+\])?\s*\Z", output):
         return True
     if _NOTHING_PASSED_RE.search(output) and not re.search(r"\b[1-9]\d* passed\b", output):
+        return True
+    # Collection configured in a file, quiet all-skipped pytest under printed lines, all-skipped `go test -v`.
+    if not re.search(r"\b[1-9]\d* passed\b", output) and (
+            re.search(r"(?m)^(?:=+ )?(?:\d+/)?\d+ tests? collected\b[^\n]* in [\d.]+s", output)
+            or re.search(r"(?m)^[sx]+$", output) and not re.search(r"(?m)^[.X][.sxXEF]*(?:[ \t]|$)", output)):
+        return True
+    if "=== RUN" in output and "--- SKIP:" in output and "--- PASS:" not in output:
         return True
     # `pytest -qq` prints only progress marks: all skipped or xfailed has no pass among them.
     marks = "".join(re.findall(r"(?m)^([.sxXEF]+)[ \t]+\[[ \d]+%\][ \t]*$", output))
@@ -1523,7 +1534,7 @@ def _classify_test_or_check(command: str, *, chain_passed: bool = False) -> tupl
         info = _segment_test_or_check(seg)
         if any(t.startswith("PYTEST_ADDOPTS=") for t in seg[:len(seg) - len(core)]):
             info = None  # the variable can turn the run into a collection or setup pass
-        if info is None or _RUNS_NOTHING.intersection(core):
+        if info is None or _RUNS_NOTHING.intersection(tok.split("=", 1)[0] for tok in core) or (core[:2] == ["go", "test"] and "-c" in core):
             if chain_passed:
                 continue
             return None

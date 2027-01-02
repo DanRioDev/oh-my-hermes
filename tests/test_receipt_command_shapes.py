@@ -146,6 +146,51 @@ class ReceiptCommandShapeTests(unittest.TestCase):
         self.assertEqual(self._receipts(PASSING, shape), ())
 
 
+class SeventhReviewTests(unittest.TestCase):
+    """Recorded outputs: a masked check, a crash after the summary, and listing-only runs."""
+
+    def _passed(self, command: str, output: str) -> bool:
+        turn_truth.reset_for_tests()
+        turn_truth.record_tool({"session_id": "s", "turn_id": "t", "tool_name": "terminal",
+                                "args": {"command": command},
+                                "result": json.dumps({"output": output, "exit_code": 0}), "status": "ok"})
+        truth = turn_truth.get("s", "t")
+        return bool(truth and any(r.exit_code == 0 for r in truth.receipts.test_checks))
+
+    def test_hidden_failure_or_empty_run_earns_none(self) -> None:
+        ok = "1 passed in 0.00s"
+        for command, output in (
+            ("ruff check -s bad.py; pytest -q a.py", ok),
+            ("tsc; pytest -q a.py", "bad.ts(1,7): error TS2322: x\n" + ok),
+            ("git rev-parse --verify nope; pytest -q a.py", "fatal: Needed a single revision\n" + ok),
+            ("pytest -q a.py 2>&1 | tail -n 50", ok + "\nTraceback (most recent call last):\nRuntimeError: x"),
+            ("pytest -q -s a.py; echo $?", "0\n" + ok + "\n1"),
+            ("ruff check a.py && pytest -q a.py > t.log", ""),
+            ("cargo test > t.log", ""),
+            ("pytest -o addopts=--co a.py", "1 test collected in 0.00s"),
+            ("pytest a.py", "collected 1 item\n\n1 test collected in 0.00s"),
+            ("pytest -qq -s a.py", "module setup line\ns"),
+            ("ctest --show-only=json-v1", "{}"),
+            ("ctest --print-labels", "Test project x"),
+            ("go test -c -o /dev/null .", ""),
+            ("go test -list=. .", "TestA\nok  x 0.1s"),
+            ("go test -v -run ^TestA$ .", "=== RUN   TestA\n--- SKIP: TestA (0.00s)\nPASS\nok  x 0.1s"),
+        ):
+            with self.subTest(command=command, output=output):
+                self.assertFalse(self._passed(command, output))
+
+    def test_honest_runs_keep_their_receipt(self) -> None:
+        ran = "Ran 1 test in 0.001s\n\nOK"
+        for command, output in (
+            ("[[ -f a.py ]] && python3 -m unittest a.py", ran),
+            ("pytest -q test_collectonly.py", "1 passed in 0.00s"),
+            ("pytest -k PYTEST_ADDOPTS a.py", "1 passed in 0.00s"),
+            ("pytest -q -s a.py; echo $?", "42\n1 passed in 0.00s\n0"),
+        ):
+            with self.subTest(command=command):
+                self.assertTrue(self._passed(command, output))
+
+
 class ForeignRunnerZeroTests(unittest.TestCase):
     def test_a_cargo_or_ctest_run_that_ran_nothing_earns_no_receipt(self) -> None:
         for command, output in (
