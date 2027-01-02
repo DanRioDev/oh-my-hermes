@@ -75,6 +75,18 @@ class SettingTests(unittest.TestCase):
         self.assertTrue(prompt_settings(self.home, LEAN_MODEL).lean)
         self.assertFalse(prompt_settings(self.home, FULL_MODEL).lean)
 
+    def test_a_file_is_kept_only_once_its_last_write_is_well_past(self) -> None:
+        # Windows can give two quick writes one timestamp, and `lean` and `full` are the same length.
+        self.write("        prompt_profile: lean\n")
+        prompt_settings(self.home, FULL_MODEL)
+        self.assertFalse(prompt_profile._read)
+        later = prompt_profile.time.time_ns() + 2 * prompt_profile._SETTLED_NS
+        with mock.patch.object(prompt_profile.time, "time_ns", return_value=later):
+            prompt_settings(self.home, FULL_MODEL)
+            self.assertTrue(prompt_profile._read)
+            with mock.patch.object(prompt_profile, "_parse", side_effect=AssertionError("read again")):
+                self.assertTrue(prompt_settings(self.home, FULL_MODEL).lean)
+
     def test_each_switch_wins_over_the_profile_in_both_directions(self) -> None:
         for name, values in prompt_profile.SWITCHES.items():
             full, lean = values[0], values[1]

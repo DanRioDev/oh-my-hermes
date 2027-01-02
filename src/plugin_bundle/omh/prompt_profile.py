@@ -36,6 +36,7 @@ import logging
 from pathlib import Path
 import re
 import threading
+import time
 from typing import Final, NamedTuple
 
 from . import runtime_paths
@@ -64,6 +65,9 @@ _MODEL_WRAPPING: Final = re.compile(
 )
 _MAX_CONFIG_BYTES: Final = 1048576
 _MAX_SESSIONS: Final = 1024
+# Two writes inside one tick of the file clock look the same, and `lean` is as long as `full`: a file is kept only
+# once its last write is this far behind. The coarsest clock in use, FAT's, ticks every two seconds.
+_SETTLED_NS: Final = 2_000_000_000
 _LOG = logging.getLogger("omh.prompt_profile")
 
 
@@ -144,9 +148,12 @@ def _written(hermes_home: object) -> dict[str, str]:
             kept = _read.get(str(path))
             if kept and kept[0] == stamp:
                 return kept[1]
+        settled = time.time_ns() - max(stat.st_mtime_ns, stat.st_ctime_ns) > _SETTLED_NS
         found = _parse(path) if stat.st_size <= _MAX_CONFIG_BYTES else {}
     except (runtime_paths.RuntimeBindingError, OSError, RuntimeError, ValueError):
         return {}
+    if not settled:
+        return found
     with _lock:
         _read[str(path)] = (stamp, found)
         _read.move_to_end(str(path))
