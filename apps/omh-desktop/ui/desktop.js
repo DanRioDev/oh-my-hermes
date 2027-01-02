@@ -495,6 +495,10 @@ function render() {
     const field = $("#" + key)
     if (field && value != null && painted === s.c && key !== "draft") field.value = value
   }
+  // Patching leaves a focused field alone. Typing reaches c.draft first, so a difference here
+  // means the app changed the draft: it was sent, queued or restored, or another chat is open.
+  const composer = $("#draft"), draft = (s.c.draft || "").replace(/\r\n?/g, "\n")
+  if (composer && composer.value !== draft) composer.value = draft
   if (painted === s.c && priorDecision === $(".decision")?.dataset.key && $(".interviewBody"))
     $(".interviewBody").scrollTop = interviewScroll
   if (painted === s.c)
