@@ -33,7 +33,10 @@ class Probe(unittest.TestCase):
         os.mkdir(locked)
         open(os.path.join(locked, "kept"), "w").close()
         os.chmod(locked, 0)  # a test that stops before unlocking it
-        if os.name != "nt":
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(os.environ["PROBE_OUTSIDE"], os.path.join(home, "outside"))
+        else:
             os.symlink(os.environ["PROBE_OUTSIDE"], os.path.join(home, "outside"))
         with open(os.environ["PROBE_READY"], "w") as ready:
             ready.write(f"{{os.getpid()}} {{os.environ.get('HERMES_DISABLE_LAZY_INSTALLS', '-')}}")
@@ -103,9 +106,16 @@ def _run_case(cmd: list[str], *, cwd: Path, system_temp: Path, ready: Path, endi
     marker.write_text("untouched", encoding="utf-8")
     outside = unrelated / "read-only"
     outside.mkdir(exist_ok=True)
+    kept = outside / "kept"
+    kept.write_text("untouched", encoding="utf-8")
+    kept.chmod(0o400)
     outside.chmod(0o500)
     env["PROBE_OUTSIDE"] = str(outside)
 
+    if os.name != "nt" and signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
+        # A shell starts a background job with SIGINT ignored, and a child inherits that:
+        # the run would never see the interrupt below. A handled signal resets on exec.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
     log = ready.parent / "log"
     with log.open("wb") as output:
         run = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=output, stderr=output)
@@ -132,6 +142,8 @@ def _run_case(cmd: list[str], *, cwd: Path, system_temp: Path, ready: Path, endi
     assert _leftovers(system_temp) == [], f"{label}, {ending}: {_leftovers(system_temp)[:20]}"
     assert marker.read_text(encoding="utf-8") == "untouched", f"{label}, {ending}: unrelated folder modified"
     assert os.name == "nt" or outside.stat().st_mode & 0o777 == 0o500, f"{label}, {ending}: followed a link"
+    assert kept.read_text(encoding="utf-8") == "untouched", f"{label}, {ending}: removed through a link"
+    assert not kept.stat().st_mode & 0o200, f"{label}, {ending}: changed permissions through a link"
     assert no_lazy_installs == "1", f"{label}, {ending}: Hermes lazy installs were enabled"
     assert (run.returncode == 0) == (ending == "pass"), log.read_text(errors="replace")
 
