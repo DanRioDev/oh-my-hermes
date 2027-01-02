@@ -1132,6 +1132,12 @@ fn sanitize_response_headers(
         }
         out.push((k.clone(), v.clone()));
     }
+    // Without this a previewed page can load the app itself in a frame: WebKit does not apply the
+    // app's own frame-ancestors to tauri://. An added policy only restricts, so the page keeps its own.
+    out.push((
+        "Content-Security-Policy".into(),
+        "frame-src http: https: data: blob:".into(),
+    ));
     out
 }
 
@@ -1377,6 +1383,7 @@ mod tests {
         }
         let framed = ask("/", "Sec-Fetch-Dest: iframe\r\nAccept: text/html\r\n");
         assert!(framed.starts_with("HTTP/1.1 200") && framed.ends_with("hi"), "{framed}");
+        assert!(framed.contains("\r\nContent-Security-Policy: frame-src http: https: data: blob:\r\n"), "{framed}");
         server.join().unwrap();
 
         // A full proxy answers without reading the request.
