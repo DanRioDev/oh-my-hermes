@@ -1130,7 +1130,7 @@ _RUNS_NOTHING = _INFO_ONLY | {"--collect-only", "--co", "--setup-only", "--setup
 
 # Collection or setup only (also through a variable or `-o addopts=`), or a shell step that can skip the run.
 _NEVER_RUNS_RE: Final = re.compile(
-    r"(?:^|[;&|\n(]\s*|\bexport\s+(?:\w+=\S*\s+)*)PYTEST_ADDOPTS=[^;&|\n]*(?:\$|--(?:markers|fixtures|help|version)\b)|(?<![\w-])(?:--collect-?only|--co)(?![\w-])|--setup-(?:only|plan)|--listTests|(?:^|[;&|(]\s*)(?:eval|builtin|trap|set -n)\b|\(\s*exit\b|\$'|\[\[(?:(?!\]\]).)*?(?:&&|\|\|)")
+    r"(?:^|[;&|\n(]\s*|\bexport\s+(?:\w+=\S*\s+)*[\"']?)PYTEST_ADDOPTS=[^;&|\n]*(?:\$|--(?:markers|fixtures|help|version)\b)|(?<![\w-])(?:--collect-?only|--co)(?![\w-])|--setup-(?:only|plan)|--listTests|(?:^|[;&|(]\s*)(?:eval|builtin|trap|set -n)\b|\(\s*exit\b|\$'|\[\[(?:(?!\]\]).)*?(?:&&|\|\|)")
 # A runner's own closing failure line, whatever the exit code said.
 _FAILED_FOOTER_RE: Final = re.compile(r"(?m)^(?:FAILED \(|=+ (?:[^\n]*, )?[1-9]\d* (?:failed|errors?)\b[^\n]* in [\d.]+s)")
 # pytest ran and passed nothing.
@@ -1462,7 +1462,7 @@ def _only_skipped(output: str) -> bool:
             or re.search(r"(?m)^[sx]+$", output) and not re.search(r"(?m)^[.X][.sxXEF]*(?:[ \t]|$)", output)):
         return True
     # `-qq --collect-only` set in a config file prints one `path.py: N` line per file.
-    if re.search(r"(?m)^[^\n:]+\.py: \d+$", output) and not re.search(r"\b[1-9]\d* passed\b|^Ran [1-9]\d* tests? in |^\s*--- PASS: ", output, re.M):
+    if re.search(r"(?m)^[^\n]+\.py: \d+$", output) and not re.search(r"\b[1-9]\d* passed\b|^Ran [1-9]\d* tests? in |^\s*--- PASS: ", output, re.M):
         return True
     if "=== RUN" in output and "--- SKIP:" in output and "--- PASS:" not in output:
         return True
