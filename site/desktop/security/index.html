@@ -135,7 +135,7 @@
 
         <section class="docs-section" id="network">
           <h2>A loopback-only bridge to your own Hermes</h2>
-          <p>The app window talks only to omher's bridge, a Python process started with Hermes' own Python. The bridge listens on 127.0.0.1 only and refuses any connection that lacks the random token the app made at launch. It talks to your own Hermes gateway on this machine, through Hermes' own <code>connect_gateway</code>. omher never patches Hermes; it calls Hermes' protocol as a client. Reaching a Hermes on another computer goes only over your own <code>ssh</code>, after you press Connect.</p>
+          <p>The app window talks only to omher's bridge, a Python process started with Hermes' own Python. The bridge listens on 127.0.0.1 only and refuses any connection that lacks the random token the app made at launch. It talks to your own Hermes gateway on this machine, through Hermes' own <code>connect_gateway</code>. omher never patches Hermes; it calls Hermes' protocol as a client. omher reaches a Hermes on your other computers only over your own <code>ssh</code>, after you press Connect. Hermes Cloud machines are different: omher asks the Hermes on this computer to list, wake and connect them, and never contacts Hermes Cloud itself.</p>
         </section>
 
         <section class="docs-section" id="models">
@@ -153,7 +153,7 @@
         <section class="docs-section" id="runs">
           <h2>Programs omher runs</h2>
           <ul>
-            <li><code>git</code>, mostly for reads, in folders the bot's own terminal runs used. It writes only on your own press: the Diff tab's ship row can commit, push and open a pull request, never forced and never to main, master or the default branch, and omher can create or remove a worktree.</li>
+            <li><code>git</code>, mostly for reads, in folders the bot's own terminal runs used. It writes only on your own press. The Diff tab's ship row can commit, push and open a pull request. A push is never forced and never goes to main, master or the default branch. The Worktrees tab can create a worktree with a new branch, or remove one.</li>
             <li>Fixed Hermes and <code>omh</code> commands named in the boundary document, as fixed argv with no shell.</li>
             <li>The coding CLIs on the TERMINALS allow-list, only when you start one.</li>
             <li>OMH's one-line installer, only when you press Install because Hermes is missing.</li>
