@@ -12,6 +12,10 @@ export function reasoningDelta(c, p, show) {
   return true
 }
 
+// One name for a turn's thinking from the first word to the finished answer, whatever rows arrive
+// in between. An opened block is found again by this name.
+export const reasoningKey = c => "turn-" + (c.turnStart ?? 0)
+
 export function stopReasoning(c) {
   if (!c.reasoningSince) return
   c.reasoningMs = (c.reasoningMs || 0) + Math.max(0, Date.now() - c.reasoningSince)
@@ -30,7 +34,10 @@ export function finishTiming(c, answer, usage) {
     tokensPerSecond: outputTokens * 1000 / generatedMs,
     reasoningMs: Math.min(elapsedMs, c.reasoningMs || 0),
   }
-  if (c.reasoningText) answer.reasoningText = c.reasoningText
+  if (c.reasoningText) {
+    answer.reasoningText = c.reasoningText
+    answer.reasoningKey = reasoningKey(c)
+  }
 }
 
 export function duration(ms) {

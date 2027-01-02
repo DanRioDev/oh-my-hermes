@@ -130,3 +130,31 @@ test("blocked storage cannot prevent withdrawing consent or silently re-enable r
   assert.equal(s.showReasoning, false)
   assert.match(notices[1], /Could not enable/)
 })
+
+test("live thinking keeps one identity through tools, notes and the finished answer", () => {
+  const {c} = fixture()
+  const ids = () => [...transcript(c).matchAll(/data-row="(thought-[^"]+)"/g)].map(match => match[1])
+  const turn = id => {
+    observe(c, "message.start", {turn_id:id})
+    observe(c, "reasoning.delta", {text:"Look first"}, true)
+    const seen = [ids()]
+    for (const [event, params] of [
+      ["message.delta", {text:"I will read two files."}], ["message.interim", {text:"I will read two files."}],
+      ["tool.start", {tool_id:id + "1", name:"read_file"}], ["tool.complete", {tool_id:id + "1", name:"read_file", result:"x"}],
+      ["tool.start", {tool_id:id + "2", name:"read_file"}], ["tool.complete", {tool_id:id + "2", name:"read_file", result:"x"}],
+      ["reasoning.delta", {text:"Then answer"}], ["message.delta", {text:"Done"}], ["message.complete", {text:"Done"}],
+    ]) {
+      observe(c, event, params, true)
+      seen.push(ids())
+    }
+    return seen
+  }
+  const first = turn("a")
+  assert.equal(first[0].length, 1)
+  for (const seen of first) assert.deepEqual(seen, first[0])
+  // A later turn gets its own block and leaves the finished one as it was.
+  const second = turn("b")
+  assert.equal(new Set(second[0]).size, 2)
+  for (const seen of second) assert.deepEqual(seen, second[0])
+  assert.equal(second[0][0], first[0][0])
+})

@@ -413,6 +413,7 @@ function render() {
       ? Array.from(document.querySelectorAll("details[open][data-row]"), (e) => ({
         key: e.dataset.row,
         visibleTool: e.matches(".toolStep") && !e.closest("details:not([open])"),
+        top: e.querySelector(":scope > pre")?.scrollTop || 0,
       }))
       : []
   const scroll = [
@@ -495,6 +496,10 @@ function render() {
     const field = $("#" + key)
     if (field && value != null && painted === s.c && key !== "draft") field.value = value
   }
+  // Patching leaves a focused field alone. Typing reaches c.draft first, so a difference here
+  // means the app changed the draft: it was sent, queued or restored, or another chat is open.
+  const composer = $("#draft"), draft = (s.c.draft || "").replace(/\r\n?/g, "\n")
+  if (composer && composer.value !== draft) composer.value = draft
   if (painted === s.c && priorDecision === $(".decision")?.dataset.key && $(".interviewBody"))
     $(".interviewBody").scrollTop = interviewScroll
   if (painted === s.c)
@@ -509,10 +514,13 @@ function render() {
     const detail = $('.dialog details[data-default-open][data-row="' + key + '"]')
     if (detail) detail.open = false
   }
-  for (const { key, visibleTool } of opened) {
+  for (const { key, visibleTool, top } of opened) {
     const detail = $('details[data-row="' + key + '"]')
     if (!detail) continue
     detail.open = true
+    // A rebuilt page starts long text at its first line. Return to the line being read.
+    const text = top && detail.querySelector(":scope > pre")
+    if (text && text.scrollTop !== top) text.scrollTop = top
     // A second call can wrap an already expanded single step in a new batch.
     for (let group = visibleTool && detail.parentElement?.closest(".previousSteps, .workFold"); group;
       group = group.parentElement?.closest(".previousSteps, .workFold")) group.open = true
@@ -1093,13 +1101,16 @@ async function loadCatalog(c = null) {
   }
 }
 
+// Hangul typed as NFC must find the same text stored as NFD, and the reverse.
+const searchText = value => value.normalize("NFC").toLowerCase()
+
 function filter() {
   const input = $("#query") || $("#modelQuery")
   if (!input) return
-  const value = input.value.trim().toLowerCase()
+  const value = searchText(input.value.trim())
   const root = input.closest(".dialog,.pop")
   root.querySelectorAll(".listitem,.choice").forEach((node) => {
-    node.hidden = !(node.textContent + " " + node.title).toLowerCase().includes(value)
+    node.hidden = !searchText(node.textContent + " " + node.title).includes(value)
   })
   root.querySelectorAll(".section").forEach((group) => {
     group.hidden = !group.querySelector(".listitem:not([hidden])")
@@ -2272,9 +2283,10 @@ function finder(label, groups, options = {}) {
     { wide: true, ...options },
   )
 }
-function highlightSnippet(text, query) {
+function highlightSnippet(raw, query) {
+  const text = raw.normalize("NFC")
   const safe = esc(text)
-  const q = String(query || "").trim()
+  const q = String(query || "").trim().normalize("NFC")
   if (!q) return safe
   const lower = text.toLowerCase()
   const idx = lower.indexOf(q.toLowerCase())
@@ -2474,9 +2486,11 @@ function palette(onlyCommands = false) {
     return item("session:" + i, "chat", alias || title(t), meta)
   }).join("")
   const commandsList = catalogFor(s).list.map(({ name, description, skill }) => item("insert:" + name, skill ? "spark" : "term", "/" + name, description)).join("")
+  // Rows stay on screen while the list refreshes, so an index must keep naming the same chat.
+  const sessionIds = s.sessions.map(t => t.id)
   const searchSlot = '<div id="paletteSearchResults"></div>'
   if (s.offline) {
-    const opened = finder("Search local history", [["Conversations", sessions]], { palette: true, searchResults: [] })
+    const opened = finder("Search local history", [["Conversations", sessions]], { palette: true, searchResults: [], sessionIds })
     opened.content += searchSlot
     render()
     $("#query")?.focus()
@@ -2486,7 +2500,7 @@ function palette(onlyCommands = false) {
     ["Actions", actions],
     ["Conversations", onlyCommands ? "" : sessions],
     ["Commands", commandsList],
-  ], { palette: !onlyCommands, searchResults: [] })
+  ], { palette: !onlyCommands, searchResults: [], sessionIds })
   if (!onlyCommands) {
     opened.content += searchSlot
     render()
@@ -3317,8 +3331,20 @@ async function act(element, shiftKey = false) {
       return
     }
     case "session":
-    case "sessionTab":
-      return activate(s.sessions[idx], key === "sessionTab")
+    case "sessionTab": {
+      const id = m?.sessionIds?.[idx]
+      const row = id ? s.sessions.find(row => row.id === id) : s.sessions[idx]
+      if (id && !row) {
+        const query = $("#query")?.value || ""
+        palette()
+        const input = $("#query")
+        if (input) input.value = query
+        filter()
+        searchPaletteMessages(query)
+        return notify("That conversation is no longer in the list.")
+      }
+      return activate(row, key === "sessionTab")
+    }
     case "reloadSession":
       return recover()
     case "refresh":

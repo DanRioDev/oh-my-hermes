@@ -10,6 +10,7 @@ import { activityLine, toolCountLabel, toolFlow, toolRow, toolSummary } from "./
 import { placeAgentMarks } from "./agentMarks.js"
 import { foldWork } from "./workFold.js"
 import { replyActions, reasoningBlock } from "./replyActions.js"
+import { reasoningKey } from "./replyTiming.js"
 import { conversationFold } from "./conversationFold.js"
 import { computerStage } from "./computerStage.js"
 import { screenToolTitle } from "./computerActivity.js"
@@ -613,7 +614,7 @@ export function transcript(c, catalog = builtins, compactUpdates = true) {
       : '<span class="revealAccessible">' + esc(r.text) + '</span><div data-reveal="' + i +
         '" aria-hidden="true" inert>' + markdown(shown, "", [], c, i) + '</div>'
     return (
-      reasoningBlock(r.reasoningText, i, r.telemetry?.reasoningMs) +
+      reasoningBlock(r.reasoningText, r.reasoningKey || i, r.telemetry?.reasoningMs) +
       '<div class="answer' +
       (r.streaming ? " streaming" : notes?.has(i) ? " progressNote" : "") +
       '"><div class="prose">' +
@@ -636,7 +637,7 @@ export function transcript(c, catalog = builtins, compactUpdates = true) {
   if (!c.running) rows.push(reviewRow(c))
   if (c.running && c.reasoningText) {
     const streaming = c.messages.at(-1)?.streaming
-    rows.splice(rows.length - (streaming ? 1 : 0), 0, reasoningBlock(c.reasoningText, c.messages.length - (streaming ? 1 : 0)))
+    rows.splice(rows.length - (streaming ? 1 : 0), 0, reasoningBlock(c.reasoningText, reasoningKey(c)))
   }
   rows.push(computerStage(c), activityLine(c, folded))
   return rows.join("")
