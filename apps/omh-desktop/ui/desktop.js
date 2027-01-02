@@ -3933,6 +3933,15 @@ app.addEventListener("change", (e) => {
     document.getElementById(input.id)?.focus({preventScroll:true})
   }
 })
+// Another conversation can open while a word is still being composed, and painting waits for the word.
+// Until then the field belongs to the conversation on screen, not to the one that opened.
+function keepPaintedDraft(field) {
+  if (!painted || painted === s.c) return false
+  painted.draft = field.value
+  delete painted.recall
+  updateDraft(painted)
+  return true
+}
 app.addEventListener("input", (e) => {
   if (s.page === "appearance" && e.target.dataset?.adjust) {
     const field = e.target, key = field.dataset.adjust
@@ -3942,6 +3951,7 @@ app.addEventListener("input", (e) => {
     return
   }
   if (e.target.id === "draft") {
+    if (keepPaintedDraft(e.target)) return
     clearPrompt(s.c)
     delete s.c.recall
     s.c.draft = e.target.value
@@ -4028,6 +4038,11 @@ app.addEventListener("compositionstart", (e) => {
 app.addEventListener("compositionend", (e) => {
   composing = false
   if (e?.target?.id === "draft" && typeof e.target.value === "string") {
+    if (keepPaintedDraft(e.target)) {
+      render()
+      if (!s.modal) $("#draft")?.focus()
+      return
+    }
     s.c.draft = e.target.value
   }
   fit()
