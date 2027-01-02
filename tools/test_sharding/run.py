@@ -281,7 +281,8 @@ def worker_main(start_dir: Path) -> int:
     # Keep private, non-inheritable copies of the protocol pipes, then point
     # fds 0 and 1 away from them, so neither a test nor a process it spawns
     # can read a unit assignment or write into the result channel.
-    with os.fdopen(os.dup(0), "rb") as inbox, os.fdopen(os.dup(1), "wb") as channel:
+    inbox_fd = os.dup(0)
+    with os.fdopen(os.dup(1), "wb") as channel:
         sys.stdout.flush()
         with open(os.devnull, "rb") as null:
             os.dup2(null.fileno(), 0)
@@ -293,9 +294,12 @@ def worker_main(start_dir: Path) -> int:
         busy = threading.Event()
 
         def receive() -> None:
-            for raw in inbox:
-                busy.set()
-                units.put(raw)
+            # Opened here, never closed by the main thread: closing a reader this
+            # thread waits on would hang a worker that is unwinding from an interrupt.
+            with os.fdopen(inbox_fd, "rb") as inbox:
+                for raw in inbox:
+                    busy.set()
+                    units.put(raw)
             if busy.is_set():
                 os._exit(1)  # the parent is gone: a unit that runs on would write into its removed temp root
             units.put(None)
