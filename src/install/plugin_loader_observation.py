@@ -231,6 +231,9 @@ def _probe_env(hermes_home: Path, hermes_code_root: Path | None) -> dict[str, st
         # `python -c` puts the working directory ahead of PYTHONPATH, so a
         # `tools/` directory where doctor runs would hide Hermes' own `tools`.
         "PYTHONSAFEPATH": "1",
+        # An observation never installs: Hermes would put a missing optional
+        # dependency into the person's own environment.
+        "HERMES_DISABLE_LAZY_INSTALLS": "1",
         "PATH": os.environ.get("PATH", ""),
     }
     for key in _BASELINE_ENV:

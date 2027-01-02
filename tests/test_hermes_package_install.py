@@ -74,6 +74,7 @@ class HermesPackageInstallTest(unittest.TestCase):
                 self.assertEqual(command[:2], [str(self.python), "-c"])
                 self.assertEqual(env["PYTHONPATH"], str(self.site))
                 self.assertEqual(env.get("HERMES_INSTALL_ROOT"), install_root)
+                self.assertEqual(env["HERMES_DISABLE_LAZY_INSTALLS"], "1")
 
     def test_the_working_directory_does_not_hide_hermes_modules(self) -> None:
         # `tools` is a Hermes package and a common directory name in a project.
