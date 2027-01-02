@@ -1,6 +1,8 @@
 """The retirement table: one lookup, and the one-line pointer each place that resolves a skill name gives."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import unittest
 from unittest.mock import patch
@@ -8,6 +10,10 @@ from unittest.mock import patch
 from _cli_harness import run_cli
 from _test_temp_root import temporary_root
 
+from omh.install import installer
+from omh.installer import install_skill_pack
+from omh.manifest import read_manifest
+from omh.paths import OmhPaths
 from omh.plugin_bundle.omh import skill_retirements
 from omh.plugin_bundle.omh.skill_retirements import SkillRetirement, retirement_pointer, skill_retirement
 from omh.skills import catalog
@@ -90,6 +96,41 @@ class RetirementTests(unittest.TestCase):
             _standalone_capability_inspect("omh-old-skill")
         with self.assertRaisesRegex(ValueError, "unknown capability id: nothing-like-it"):
             _standalone_capability_inspect("nothing-like-it")
+
+    def test_an_update_prunes_a_retired_skill_and_names_its_successor(self) -> None:
+        from omh.commands import setup as setup_commands
+
+        with temporary_root() as root:
+            paths = OmhPaths(omh_home=root / "omh", hermes_home=root / "hermes")
+            paths.hermes_home.mkdir(parents=True)
+            install_skill_pack(paths, profile="core")
+            manifest = read_manifest(paths.manifest_path)
+            # `gone-skill` carries a toolkit an install recorded: with no template left, only the table knows its owner.
+            for name, files in (("old-skill", ()), ("gone-skill", ("toolkit/scripts/run.py",))):
+                directory = paths.skills_dir / "handoff-guide" / f"omh-{name}"
+                for relative in ("SKILL.md", *files):
+                    (directory / relative).parent.mkdir(parents=True, exist_ok=True)
+                    (directory / relative).write_text("shipped\n", encoding="utf-8")
+                digest = installer.sha256_file(directory / "SKILL.md")
+                manifest["skills"].append({
+                    "name": name, "path": f"handoff-guide/omh-{name}/SKILL.md", "sha256": digest,
+                    "source": "builtin", "rendered_sha256": digest,
+                })
+                manifest["support_files"] |= {f"handoff-guide/omh-{name}/{relative}": digest for relative in files}
+            (paths.skills_dir / "handoff-guide/omh-old-skill/notes.md").write_text("mine\n", encoding="utf-8")
+            paths.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            result = install_skill_pack(paths, profile="core")
+
+            self.assertEqual([item["retirement"] for item in result["removed_skill_directories"]], [GONE])
+            self.assertEqual([item["retirement"] for item in result["prune_skipped_skills"]], [MOVED])
+            self.assertFalse((paths.skills_dir / "handoff-guide/omh-gone-skill").exists())
+            self.assertFalse([rel for rel in read_manifest(paths.manifest_path)["support_files"] if "gone-skill" in rel])
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                setup_commands._print_install_summary({"skills": [], **result}, command="install", language="en")
+            self.assertIn(MOVED, out.getvalue())
+            self.assertIn(GONE, out.getvalue())
 
 
 if __name__ == "__main__":
