@@ -90,7 +90,9 @@ def _under_owner(path: Path, owner: str) -> bool:
 
 def _activate() -> None:
     os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
-    system_temp = Path(tempfile.gettempdir()).resolve()
+    # Kept as spelled: expanding a Windows short name or a macOS link here would
+    # change the paths every test sees.
+    system_temp = Path(tempfile.gettempdir())
     owner = os.environ.get(_OWNER_ENV)
     if owner and _under_owner(system_temp, owner):
         for name in ("TMPDIR", "TEMP", "TMP"):
@@ -112,6 +114,8 @@ def _activate() -> None:
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         bufsize=0,
+        # Windows cannot remove a folder that is some process's working directory.
+        cwd=os.path.abspath(os.sep),
         **isolate,
     )
     owner_pid = os.getpid()

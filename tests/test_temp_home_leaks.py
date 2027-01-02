@@ -61,11 +61,14 @@ _UNRELATED = "unrelated-keep-me"
 
 def _leftovers(system_temp: Path) -> list[str]:
     """Anything the run left in the stand-in system temp."""
-    return sorted(
-        entry.relative_to(system_temp).as_posix()
-        for entry in system_temp.rglob("*")
-        if _UNRELATED not in entry.relative_to(system_temp).parts[:1]
-    )
+    found: list[str] = []
+    # `os.walk` skips a folder the watcher removes mid-walk; `rglob` raises.
+    for root, dirs, files in os.walk(system_temp):
+        here = Path(root).relative_to(system_temp)
+        if here == Path("."):
+            dirs[:] = [name for name in dirs if name != _UNRELATED]
+        found += [(here / name).as_posix() for name in dirs + files]
+    return sorted(found)
 
 
 def _clean_env(system_temp: Path, **extra: str) -> dict[str, str]:
@@ -339,7 +342,9 @@ def test_owner_env_reuse_and_invalid_owner_fallback() -> None:
                 check=True,
             )
             created = Path(proc.stdout.strip())
-            assert created.resolve().is_relative_to(fresh_temp.resolve())
+            # Spelled as the caller spelled it: expanding a link or a Windows
+            # short name would change the paths every test sees.
+            assert created.parent == fresh_temp, f"{created} is not directly under {fresh_temp}"
             assert _leftovers(fresh_temp) == []
 
 
