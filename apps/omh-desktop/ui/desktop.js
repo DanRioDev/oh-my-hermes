@@ -3968,10 +3968,12 @@ app.addEventListener("input", (e) => {
     filterShop(s)
   } else if (e.target.id === "memoryFind") {
     filterMemory(s, e.target.value, $("#memoryResults"))
-  } else if (e.target.id === "answer" && s.c.decisions[0]) {
-    s.c.decisions[0].answerDraft = e.target.value
+  } else if (e.target.id === "answer") {
+    // The question on screen, which is not the open conversation's while a switch waits to be painted.
+    const card = (painted || s.c).decisions[0]
+    if (card) card.answerDraft = e.target.value
   } else if (e.target.closest(".interview")) {
-    interviewInput(s.c.decisions[0], e.target)
+    interviewInput((painted || s.c).decisions[0], e.target)
   } else if (e.target.id === "chatSearchInput" && s.chatSearch?.open) {
     s.chatSearch.query = e.target.value
     s.chatSearch.index = 0
