@@ -8,6 +8,7 @@ globalThis.HTMLElement = class { closest() { return null } matches() { return fa
 globalThis.HTMLInputElement = class extends HTMLElement {}
 globalThis.HTMLTextAreaElement = class extends HTMLElement {}
 const app = { addEventListener, innerHTML: "" }
+const preview = { previewHost: { hidden: false }, wbPreviewFrame: { dataset: {}, remove() { delete preview.wbPreviewFrame } } }
 let holding = ""
 const replies = {
   environment: { profile: "default", profiles: [{ name: "default", configured: true, omh: true }], hermes: true },
@@ -33,7 +34,7 @@ globalThis.window = { addEventListener, __TAURI__: { event: { listen: addEventLi
 globalThis.innerHeight = 900
 globalThis.document = {
   addEventListener, documentElement: { addEventListener }, activeElement: null, hasFocus: () => true,
-  getElementById: () => null, querySelectorAll: () => [], querySelector: key => key === "#app" ? app : undefined,
+  getElementById: id => preview[id] || null, querySelectorAll: () => [], querySelector: key => key === "#app" ? app : undefined,
 }
 globalThis.matchMedia = () => ({ matches: true, addEventListener })
 globalThis.cancelAnimationFrame = () => {}
@@ -47,10 +48,10 @@ test("an answer typed during a switch stays with the question on screen", async 
   await settle()
   const ask = (session, more) => emit(session, "decision", { request_id: "ask-" + session, kind: "clarify", prompt: "Name for " + session, ...more })
   const choose = { questions: [{ question: "Which one?", choices: [] }] }
-  const type = (id, value) => {
-    const root = { dataset: { key: "ask-A" } }
+  const type = (id, value, key = "ask-A") => {
+    const root = { dataset: { key } }
     const field = { id, type: "text", value, dataset: { question: "0" },
-      closest: key => key === ".interview" ? id === "answer" ? null : root : { querySelector: () => null }, matches: () => false }
+      closest: key => key === ".interview" ? id === "answer" ? null : root : key === ".decision" ? root : { querySelector: () => null }, matches: () => false }
     handlers.input({ target: field })
   }
   const shown = () => app.innerHTML.match(/<input id="(?:answer|other-0)"[^>]*value="([^"]*)"/)?.[1]
@@ -70,6 +71,21 @@ test("an answer typed during a switch stays with the question on screen", async 
     assert.equal(shown(), "", "The chat that opened keeps its own empty answer")
     await click("session:0")
     assert.equal(shown(), "first 한", "The words stay with the question they answer")
+    if (id === "answer") {
+      type(id, "for a question that is gone", "ask-old")
+      await click("session:1")
+      await click("session:0")
+      assert.equal(shown(), "first 한", "Words for an earlier question do not enter this one")
+    }
     for (const session of ["A", "B"]) emit(session, "decision.resolved", { request_id: "ask-" + session })
   }
+})
+
+// App windows refuse about:blank, so a frame sent there would keep its page running.
+test("stopping Preview takes its page out", async () => {
+  await import("../ui/desktop.js")
+  assert.ok(preview.wbPreviewFrame)
+  await click("prevStop")
+  assert.equal(preview.wbPreviewFrame, undefined)
+  assert.equal(preview.previewHost.hidden, true)
 })

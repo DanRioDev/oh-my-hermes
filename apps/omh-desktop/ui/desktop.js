@@ -775,11 +775,8 @@ async function startLocalPreview(rawUrl) {
 }
 
 async function stopLocalPreview(silent = false) {
-  const frame = previewFrameEl()
-  if (frame) {
-    frame.dataset.session = ""
-    frame.src = "about:blank"
-  }
+  // Taken out, not sent to about:blank: app windows refuse that address, so the page would run on unseen.
+  previewFrameEl()?.remove()
   const host = previewHostEl()
   if (host) host.hidden = true
   const wasActive = !!s.preview?.active
@@ -3974,7 +3971,7 @@ app.addEventListener("input", (e) => {
   } else if (e.target.id === "answer") {
     // The question on screen, which is not the open conversation's while a switch waits to be painted.
     const card = (painted || s.c).decisions[0]
-    if (card) card.answerDraft = e.target.value
+    if (card && e.target.closest(".decision")?.dataset.key === String(card.request_id)) card.answerDraft = e.target.value
   } else if (e.target.closest(".interview")) {
     interviewInput((painted || s.c).decisions[0], e.target)
   } else if (e.target.id === "chatSearchInput" && s.chatSearch?.open) {

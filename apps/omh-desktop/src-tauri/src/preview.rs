@@ -365,6 +365,8 @@ fn accept_loop(
     }
 }
 
+const NO_REQUEST: &str = "No request arrived.";
+
 fn read_http_head(stream: &mut TcpStream) -> Result<(Vec<u8>, Vec<u8>), &'static str> {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
@@ -377,7 +379,11 @@ fn read_http_head(stream: &mut TcpStream) -> Result<(Vec<u8>, Vec<u8>), &'static
         if buf.len() >= MAX_HEADER_BYTES {
             return Err("HTTP header block too large.");
         }
-        let n = stream.read(&mut chunk).map_err(|_| "Failed reading HTTP headers.")?;
+        let read = stream.read(&mut chunk);
+        if buf.is_empty() && !matches!(read, Ok(1..)) {
+            return Err(NO_REQUEST);
+        }
+        let n = read.map_err(|_| "Failed reading HTTP headers.")?;
         if n == 0 {
             return Err("Connection closed before HTTP headers completed.");
         }
@@ -466,9 +472,14 @@ fn handle_connection(
     let _ = client.set_read_timeout(Some(IO_TIMEOUT));
     let _ = client.set_write_timeout(Some(IO_TIMEOUT));
 
-    let Ok((req_head, req_rest)) = read_http_head(&mut client) else {
-        let _ = client.write_all(STAY);
-        return;
+    let (req_head, req_rest) = match read_http_head(&mut client) {
+        Ok(read) => read,
+        // A spare connection a browser opened early. An answer here could be taken for its next request.
+        Err(NO_REQUEST) => return,
+        Err(_) => {
+            let _ = client.write_all(STAY);
+            return;
+        }
     };
     // Before every other answer, because an error page would replace the app as well.
     if for_whole_window(&req_head) {
@@ -1354,6 +1365,15 @@ mod tests {
             (long.as_str(), "Sec-Fetch-Dest: document\r\n"),
         ] {
             assert!(ask(path, extra).starts_with("HTTP/1.1 204"), "{extra}");
+        }
+        for (sent, answered) in [("", false), ("GET / HT", true)] {
+            let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            c.write_all(sent.as_bytes()).unwrap();
+            c.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut reply = String::new();
+            c.read_to_string(&mut reply).unwrap();
+            assert_eq!(reply.starts_with("HTTP/1.1 204"), answered, "{sent:?} {reply}");
+            assert_eq!(reply.is_empty(), !answered, "{sent:?} {reply}");
         }
         let framed = ask("/", "Sec-Fetch-Dest: iframe\r\nAccept: text/html\r\n");
         assert!(framed.starts_with("HTTP/1.1 200") && framed.ends_with("hi"), "{framed}");
