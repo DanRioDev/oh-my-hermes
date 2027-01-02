@@ -885,7 +885,7 @@ def pre_llm_call(**kwargs) -> dict[str, object] | None:
     if opened.get("action"):
         return opened
     if opened.get("alone"):
-        return _with_room_instruction(opened, bot)
+        return _with_room_instruction(opened, bot) if bot else opened
     optional_graph: list[str] = []
     payload = _with_room_instruction(_turn_context(optional_graph=optional_graph, **kwargs), _room_instruction(kwargs))
     payload = _with_room_instruction(payload, opened.get("context", ""))
