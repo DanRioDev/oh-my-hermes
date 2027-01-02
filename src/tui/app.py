@@ -128,7 +128,6 @@ import unicodedata
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TextIO
 from concurrent.futures import Future
 
-from ..plugin_bundle.omh import bot_mode
 from ..plugin_bundle.omh.hud_text import elapsed_text
 from ..plugin_bundle.omh.next_prompt import MODE_HERMES, state_suggestion, suggest_mode
 from ..commands.theme_picker import (
@@ -3673,6 +3672,8 @@ class App(ModesMixin, AgentViewMixin, PersistentMixin):
         home, user = self.environ.get("HERMES_HOME", ""), self.environ.get("HOME", "")
         if not (home or user):
             return
+        from ..plugin_bundle.omh import bot_mode
+
         try:
             text = bot_mode.offer(bot_mode.root_of(Path(home) if home else Path(user) / ".hermes"))
         except OSError:  # an offer that cannot be recorded is not shown, and the session still starts

@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 _RECENT, _REPORTED, _KEEP, _COCOA = 2 * 86400, 7 * 86400, 2000, 978_307_200  # Apple stores seconds since 2001
 _NEW_A_LOOK = 3
-_ERRORS = (OSError, ValueError, KeyError, TypeError, sqlite3.Error, plistlib.InvalidFileException)
+_ERRORS = (OSError, ValueError, RecursionError, KeyError, TypeError, sqlite3.Error, plistlib.InvalidFileException)
 _PRIVATE = re.compile(
     r"dating|tinder|bumble|hinge|\bdate\b|namor|crush|romantic|relationship|health|therap|"
     r"whatsapp|mobilesms|telegram|signal|instagram|messenger", re.I)
