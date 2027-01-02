@@ -61,7 +61,11 @@ export function patchNode(target, source) {
     return
   }
   if (target.nodeType === 3 || target.nodeType === 8) {
-    if (target.nodeValue !== source.nodeValue) target.nodeValue = source.nodeValue
+    const before = target.nodeValue, next = source.nodeValue
+    // Replacing the text would drop a selection inside it, so growing text is only added to.
+    if (before && next.length > before.length && next.startsWith(before) && target.appendData)
+      target.appendData(next.slice(before.length))
+    else if (before !== next) target.nodeValue = next
     return
   }
   if (target.nodeType !== 1) return

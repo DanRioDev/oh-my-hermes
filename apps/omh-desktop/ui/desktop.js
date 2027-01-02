@@ -413,6 +413,7 @@ function render() {
       ? Array.from(document.querySelectorAll("details[open][data-row]"), (e) => ({
         key: e.dataset.row,
         visibleTool: e.matches(".toolStep") && !e.closest("details:not([open])"),
+        top: e.querySelector(":scope > pre")?.scrollTop || 0,
       }))
       : []
   const scroll = [
@@ -513,10 +514,13 @@ function render() {
     const detail = $('.dialog details[data-default-open][data-row="' + key + '"]')
     if (detail) detail.open = false
   }
-  for (const { key, visibleTool } of opened) {
+  for (const { key, visibleTool, top } of opened) {
     const detail = $('details[data-row="' + key + '"]')
     if (!detail) continue
     detail.open = true
+    // A rebuilt page starts long text at its first line. Return to the line being read.
+    const text = top && detail.querySelector(":scope > pre")
+    if (text && text.scrollTop !== top) text.scrollTop = top
     // A second call can wrap an already expanded single step in a new batch.
     for (let group = visibleTool && detail.parentElement?.closest(".previousSteps, .workFold"); group;
       group = group.parentElement?.closest(".previousSteps, .workFold")) group.open = true

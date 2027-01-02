@@ -131,3 +131,19 @@ test("windowedSlice and transcript window long single-turn conversations beyond 
   assert.doesNotMatch(fullHtml, /data-action="showEarlierMessages"/)
   assert.match(fullHtml, /Message #0/)
 })
+
+test("growing text is added to, so a selection inside it stays, and changed text is replaced", () => {
+  const text = Object.assign(new MiniNode(3), { nodeValue: "Look at the file" })
+  const added = []
+  text.appendData = value => { added.push(value); text.nodeValue += value }
+  const root = el("pre", {})
+  root.appendChild(text)
+  patchChildren(root, el("pre", {}, ["Look at the file, then run it"]))
+  assert.deepEqual(added, [", then run it"])
+  assert.equal(text.nodeValue, "Look at the file, then run it")
+  patchChildren(root, el("pre", {}, ["Look at the file, then run it"]))
+  patchChildren(root, el("pre", {}, ["Something else that is longer than before"]))
+  assert.equal(added.length, 1)
+  assert.equal(text.nodeValue, "Something else that is longer than before")
+  assert.strictEqual(root.childNodes[0], text)
+})
