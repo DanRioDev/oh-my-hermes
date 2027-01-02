@@ -66,12 +66,12 @@ def menu_names(app: App, typed: str) -> list[str]:
 
 class RetiredSkillTests(unittest.TestCase):
     def test_a_retired_name_gets_its_pointer_and_an_installed_copy_still_runs(self) -> None:
-        row = SkillRetirement("old-skill", "omh-old-skill", "omh-code-review", "8.0.0")
+        row = SkillRetirement("old-skill", "omh-old-skill", "omh-code-review", "7.0.4")
         with patch.object(skill_retirements, "RETIREMENTS", (row,)):
             app, client = catalog_app()
             submit_text(app, "/omh-old-skill check this")
             self.assertEqual(client.calls, [])
-            self.assertIn("`omh-old-skill` was retired in OMH 8.0.0; use `omh-code-review` instead.", notices(app))
+            self.assertIn("`omh-old-skill` was retired in OMH 7.0.4; use `omh-code-review` instead.", notices(app))
 
             # Kept because the person edited it, so Hermes still lists it.
             app, client = catalog_app({**CATALOG, "pairs": [*CATALOG["pairs"], ["/omh-old-skill", "My copy"]]})

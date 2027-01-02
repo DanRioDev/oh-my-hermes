@@ -19,14 +19,14 @@ from omh.plugin_bundle.omh.skill_retirements import SkillRetirement, retirement_
 from omh.skills import catalog
 
 ROWS = (
-    SkillRetirement("old-skill", "omh-old-skill", "omh-code-review", "8.0.0"),
-    SkillRetirement("gone-skill", "omh-gone-skill", "", "8.0.0"),
-    SkillRetirement("older-skill", "omh-older-skill", "omh-old-skill", "7.9.0"),
-    SkillRetirement("loop-a", "omh-loop-a", "omh-loop-b", "8.0.0"),
-    SkillRetirement("loop-b", "omh-loop-b", "omh-loop-a", "8.0.0"),
+    SkillRetirement("old-skill", "omh-old-skill", "omh-code-review", "7.0.4"),
+    SkillRetirement("gone-skill", "omh-gone-skill", "", "7.0.4"),
+    SkillRetirement("older-skill", "omh-older-skill", "omh-old-skill", "7.0.3"),
+    SkillRetirement("loop-a", "omh-loop-a", "omh-loop-b", "7.0.4"),
+    SkillRetirement("loop-b", "omh-loop-b", "omh-loop-a", "7.0.4"),
 )
-MOVED = "`omh-old-skill` was retired in OMH 8.0.0; use `omh-code-review` instead."
-GONE = "`omh-gone-skill` was retired in OMH 8.0.0; no skill replaces it, so ask for the task directly."
+MOVED = "`omh-old-skill` was retired in OMH 7.0.4; use `omh-code-review` instead."
+GONE = "`omh-gone-skill` was retired in OMH 7.0.4; no skill replaces it, so ask for the task directly."
 
 
 class ShippedTableTests(unittest.TestCase):
@@ -92,7 +92,7 @@ class RetirementTests(unittest.TestCase):
     def test_the_plugin_capability_tool_answers_with_the_pointer(self) -> None:
         from omh.plugin_bundle.omh.tools.capability_tool import _standalone_capability_inspect
 
-        with self.assertRaisesRegex(ValueError, "retired in OMH 8.0.0; use `omh-code-review`"):
+        with self.assertRaisesRegex(ValueError, "retired in OMH 7.0.4; use `omh-code-review`"):
             _standalone_capability_inspect("omh-old-skill")
         with self.assertRaisesRegex(ValueError, "unknown capability id: nothing-like-it"):
             _standalone_capability_inspect("nothing-like-it")
