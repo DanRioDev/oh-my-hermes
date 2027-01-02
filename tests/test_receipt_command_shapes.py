@@ -172,6 +172,9 @@ class SeventhReviewTests(unittest.TestCase):
             ("pytest -qq -s a.py", "module setup line\ns"),
             ("ctest --show-only=json-v1", "{}"),
             ("ctest --print-labels", "Test project x"),
+            ("ctest --help-command add_test", "add_test\n--------"),
+            ("go test -args -test.list .", "TestA\nok  x 0.1s"),
+            ("pytest a.py", "a.py: 1"),
             ("go test -c -o /dev/null .", ""),
             ("go test -list=. .", "TestA\nok  x 0.1s"),
             ("go test -v -run ^TestA$ .", "=== RUN   TestA\n--- SKIP: TestA (0.00s)\nPASS\nok  x 0.1s"),
@@ -185,6 +188,7 @@ class SeventhReviewTests(unittest.TestCase):
             ("[[ -f a.py ]] && python3 -m unittest a.py", ran),
             ("pytest -q test_collectonly.py", "1 passed in 0.00s"),
             ("pytest -k PYTEST_ADDOPTS a.py", "1 passed in 0.00s"),
+            ("export PYTEST_ADDOPTS=-q && pytest a.py", "1 passed in 0.00s"),
             ("pytest -q -s a.py; echo $?", "42\n1 passed in 0.00s\n0"),
         ):
             with self.subTest(command=command):

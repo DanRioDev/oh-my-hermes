@@ -1125,12 +1125,12 @@ def _classify_omh_check(rest: list[str]) -> tuple[str, tuple[str, ...]] | None:
 
 # A runner asked about itself exits 0 having run no test.
 _INFO_ONLY = frozenset({"--help", "-h", "--version", "-V", "--dry-run"})
-_RUNS_NOTHING = _INFO_ONLY | {"--collect-only", "--co", "--setup-only", "--setup-plan", "--fixtures", "--markers", "--no-run", "--list", "-list", "--show-only", "--print-labels", "-N", "-VV", "-vh"}
+_RUNS_NOTHING = _INFO_ONLY | {"--collect-only", "--co", "--setup-only", "--setup-plan", "--fixtures", "--markers", "--no-run", "--list", "-list", "--help-command", "-test.list", "--show-only", "--print-labels", "-N", "-VV", "-vh"}
 
 
 # Collection or setup only (also through a variable or `-o addopts=`), or a shell step that can skip the run.
 _NEVER_RUNS_RE: Final = re.compile(
-    r"PYTEST_ADDOPTS=|(?<![\w-])(?:--collect-?only|--co)(?![\w-])|--setup-(?:only|plan)|--listTests|(?:^|[;&|(]\s*)(?:eval|builtin|trap|set -n)\b|\(\s*exit\b|\$'|\[\[(?:(?!\]\]).)*?(?:&&|\|\|)")
+    r"PYTEST_ADDOPTS=[^;&|\n]*\$|(?<![\w-])(?:--collect-?only|--co)(?![\w-])|--setup-(?:only|plan)|--listTests|(?:^|[;&|(]\s*)(?:eval|builtin|trap|set -n)\b|\(\s*exit\b|\$'|\[\[(?:(?!\]\]).)*?(?:&&|\|\|)")
 # A runner's own closing failure line, whatever the exit code said.
 _FAILED_FOOTER_RE: Final = re.compile(r"(?m)^(?:FAILED \(|=+ (?:[^\n]*, )?[1-9]\d* (?:failed|errors?)\b[^\n]* in [\d.]+s)")
 # pytest ran and passed nothing.
@@ -1460,6 +1460,9 @@ def _only_skipped(output: str) -> bool:
     if not re.search(r"\b[1-9]\d* passed\b", output) and (
             re.search(r"(?m)^(?:=+ )?(?:\d+/)?\d+ tests? collected\b[^\n]* in [\d.]+s", output)
             or re.search(r"(?m)^[sx]+$", output) and not re.search(r"(?m)^[.X][.sxXEF]*(?:[ \t]|$)", output)):
+        return True
+    # `-qq --collect-only` set in a config file prints one `path.py: N` line per file.
+    if re.search(r"(?m)^\S+\.py: \d+$", output) and not re.search(r"\b[1-9]\d* passed\b", output):
         return True
     if "=== RUN" in output and "--- SKIP:" in output and "--- PASS:" not in output:
         return True
