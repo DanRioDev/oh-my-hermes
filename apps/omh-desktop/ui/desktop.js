@@ -85,6 +85,7 @@ import { shortcutAllowed, shortcutFor, shortcutSheet, zoomShortcut } from "./sho
 import { preferences, setPreference, chooseSource } from "./preferences.js"
 import { agentWork } from "./agentWork.js"
 import { addressBar, linkMenu, visitLink } from "./links.js"
+import { followCut } from "./replyTiming.js"
 
 const modelCache = createModelCache()
 const app = $("#app")
@@ -774,11 +775,8 @@ async function startLocalPreview(rawUrl) {
 }
 
 async function stopLocalPreview(silent = false) {
-  const frame = previewFrameEl()
-  if (frame) {
-    frame.dataset.session = ""
-    frame.src = "about:blank"
-  }
+  // Taken out, not sent to about:blank: app windows refuse that address, so the page would run on unseen.
+  previewFrameEl()?.remove()
   const host = previewHostEl()
   if (host) host.hidden = true
   const wasActive = !!s.preview?.active
@@ -3098,6 +3096,8 @@ async function act(element, shiftKey = false) {
         forgetReplies(s, c.stored, localStorage, req.row_id)
         c.messages = c.messages.slice(0, req.index)
         c.messages.push({ role: "user", history: false, text: edited, images: [], documents: [] })
+        // The turn can start before this reply, and then it was counted on the longer list.
+        followCut(c)
         c.queue = []
         c.queuePaused = false
         c.running = true
@@ -3968,10 +3968,12 @@ app.addEventListener("input", (e) => {
     filterShop(s)
   } else if (e.target.id === "memoryFind") {
     filterMemory(s, e.target.value, $("#memoryResults"))
-  } else if (e.target.id === "answer" && s.c.decisions[0]) {
-    s.c.decisions[0].answerDraft = e.target.value
+  } else if (e.target.id === "answer") {
+    // The question on screen, which is not the open conversation's while a switch waits to be painted.
+    const card = (painted || s.c).decisions[0]
+    if (card && e.target.closest(".decision")?.dataset.key === String(card.request_id)) card.answerDraft = e.target.value
   } else if (e.target.closest(".interview")) {
-    interviewInput(s.c.decisions[0], e.target)
+    interviewInput((painted || s.c).decisions[0], e.target)
   } else if (e.target.id === "chatSearchInput" && s.chatSearch?.open) {
     s.chatSearch.query = e.target.value
     s.chatSearch.index = 0
