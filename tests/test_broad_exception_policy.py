@@ -925,6 +925,12 @@ CLASSIFIED_SITES: tuple[ClassifiedSite, ...] = (
     *_intentional("src/plugin_bundle/omh/dashboard/plugin_api.py",
         _resolve_profile_omh_home='The fallback runtime store lookup returns None on failure and records only the exception class at debug; it never logs the profile path or exception text or claims successful resolution.',
     ),
+    *_intentional("src/plugin_bundle/omh/open_goals.py",
+        keep_running=(
+            "Hermes' service installer can raise or exit on a refusal. The chat turn answers False and "
+            "tells the person the one command to run, never claiming the service is on."
+        ),
+    ),
 )
 
 # Ruff reports one hit per handler; the inventory is keyed per enclosing
@@ -1087,8 +1093,9 @@ CLASSIFIED_SITES: tuple[ClassifiedSite, ...] = (
 # 137 -> 138 / 124 -> 125: `pre_tool_call`, which refuses for a turn no person started before it raises a gate's error again.
 # 138 -> 137 / 125 -> 124: `/persistent outcome` is gone, and the boundary of its stop with it.
 # One middleware frame re-raises the downstream provider error.
-EXPECTED_HANDLER_COUNT = 138
-EXPECTED_ANCHOR_COUNT = 125
+# 138 -> 139 / 125 -> 126: `open_goals.keep_running`, Bot Mode's call into Hermes' service installer.
+EXPECTED_HANDLER_COUNT = 139
+EXPECTED_ANCHOR_COUNT = 126
 
 
 class DerivedSite(NamedTuple):
