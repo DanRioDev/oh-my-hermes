@@ -87,6 +87,7 @@ REQUESTS = {
     "research": "find datasets for browser agent benchmarks",
     "korean": "이 PR 머지 전에 버그 있는지 리뷰해줘",
 }
+_WINDOWS_TEMP_PATH = re.compile(r"[A-Za-z]:\\[^\s\"'`]*omh-prompt-surface-[^\s\"'`]+")
 _TEMP_PATH = re.compile(r"(?:/private)?/[^\s\"'`]*omh-prompt-surface-[^/\s\"'`]+")
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
 _SAVED_OUTPUT = re.compile(r"out-[0-9a-f]{16}\.log")
@@ -94,6 +95,8 @@ _APPROVED = re.compile(r'approved="\d{4}-\d{2}-\d{2}"')
 
 
 def normalized(text: str) -> str:
+    # A Windows path, bare or inside JSON, reads like the POSIX one the digests were taken from.
+    text = _WINDOWS_TEMP_PATH.sub(lambda found: re.sub(r"\\+", "/", found.group(0)[2:]), text)
     for pattern, token in ((_TEMP_PATH, "<tmp>"), (_STAMP, "<time>"), (_APPROVED, 'approved=""'), (_SAVED_OUTPUT, "<saved>")):
         text = pattern.sub(token, text)
     return text
