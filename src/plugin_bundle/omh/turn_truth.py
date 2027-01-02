@@ -1130,7 +1130,7 @@ _RUNS_NOTHING = _INFO_ONLY | {"--collect-only", "--co", "--setup-only", "--setup
 
 # Collection or setup only (also through a variable or `-o addopts=`), or a shell step that can skip the run.
 _NEVER_RUNS_RE: Final = re.compile(
-    r"PYTEST_ADDOPTS=[^;&|\n]*\$|(?<![\w-])(?:--collect-?only|--co)(?![\w-])|--setup-(?:only|plan)|--listTests|(?:^|[;&|(]\s*)(?:eval|builtin|trap|set -n)\b|\(\s*exit\b|\$'|\[\[(?:(?!\]\]).)*?(?:&&|\|\|)")
+    r"PYTEST_ADDOPTS=[^;&|\n]*(?:\$|--(?:markers|fixtures|help|version)\b)|(?<![\w-])(?:--collect-?only|--co)(?![\w-])|--setup-(?:only|plan)|--listTests|(?:^|[;&|(]\s*)(?:eval|builtin|trap|set -n)\b|\(\s*exit\b|\$'|\[\[(?:(?!\]\]).)*?(?:&&|\|\|)")
 # A runner's own closing failure line, whatever the exit code said.
 _FAILED_FOOTER_RE: Final = re.compile(r"(?m)^(?:FAILED \(|=+ (?:[^\n]*, )?[1-9]\d* (?:failed|errors?)\b[^\n]* in [\d.]+s)")
 # pytest ran and passed nothing.
@@ -1462,7 +1462,7 @@ def _only_skipped(output: str) -> bool:
             or re.search(r"(?m)^[sx]+$", output) and not re.search(r"(?m)^[.X][.sxXEF]*(?:[ \t]|$)", output)):
         return True
     # `-qq --collect-only` set in a config file prints one `path.py: N` line per file.
-    if re.search(r"(?m)^\S+\.py: \d+$", output) and not re.search(r"\b[1-9]\d* passed\b", output):
+    if re.search(r"(?m)^[^\n]+\.py: \d+$", output) and not re.search(r"\b[1-9]\d* passed\b|^Ran [1-9]\d* tests? in ", output, re.M):
         return True
     if "=== RUN" in output and "--- SKIP:" in output and "--- PASS:" not in output:
         return True
@@ -1537,7 +1537,7 @@ def _classify_test_or_check(command: str, *, chain_passed: bool = False) -> tupl
         info = _segment_test_or_check(seg)
         if any(t.startswith("PYTEST_ADDOPTS=") for t in seg[:len(seg) - len(core)]):
             info = None  # the variable can turn the run into a collection or setup pass
-        if info is None or _RUNS_NOTHING.intersection(tok.split("=", 1)[0] for tok in core) or (core[:2] == ["go", "test"] and "-c" in core):
+        if info is None or _RUNS_NOTHING.intersection(tok.split("=", 1)[0] for tok in core if not tok.endswith("=")) or (core[:2] == ["go", "test"] and "-c" in core):
             if chain_passed:
                 continue
             return None

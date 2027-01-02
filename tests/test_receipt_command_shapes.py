@@ -176,6 +176,8 @@ class SeventhReviewTests(unittest.TestCase):
             ("go test -args -test.list .", "TestA\nok  x 0.1s"),
             ("pytest a.py", "a.py: 1"),
             ("go test -c -o /dev/null .", ""),
+            ('pytest "with space/a.py"', "with space/a.py: 1"),
+            ("export PYTEST_ADDOPTS=--markers && pytest a.py", "@pytest.mark.trylast: mark a hook"),
             ("go test -list=. .", "TestA\nok  x 0.1s"),
             ("go test -v -run ^TestA$ .", "=== RUN   TestA\n--- SKIP: TestA (0.00s)\nPASS\nok  x 0.1s"),
         ):
@@ -190,6 +192,8 @@ class SeventhReviewTests(unittest.TestCase):
             ("pytest -k PYTEST_ADDOPTS a.py", "1 passed in 0.00s"),
             ("export PYTEST_ADDOPTS=-q && pytest a.py", "1 passed in 0.00s"),
             ("pytest -q -s a.py; echo $?", "42\n1 passed in 0.00s\n0"),
+            ("python -m unittest -q a.py", ran + "\nworker.py: 1"),
+            ("go test -v -run TestA -args -test.list=", "--- PASS: TestA (0.00s)\nPASS\nok  x 0.1s"),
         ):
             with self.subTest(command=command):
                 self.assertTrue(self._passed(command, output))
