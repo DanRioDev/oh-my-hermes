@@ -1013,7 +1013,7 @@ def _strip_env_prefix(tokens: list[str]) -> list[str]:
 
 
 def _basename(token: str) -> str:
-    return os.path.basename(token).lower()
+    return os.path.basename(token).lower().removesuffix(".exe")
 
 
 def _command_head(command: str) -> str:
@@ -1453,7 +1453,7 @@ def _only_skipped(output: str) -> bool:
     if not output.strip():
         return False
     # A marker, fixture or usage listing (an inherited PYTEST_ADDOPTS can ask for one) ran nothing.
-    if re.search(r"(?m)^(?:@pytest\.mark\.\w|-+ fixtures defined from |usage: .*pytest)", output) and not re.search(r"\b[1-9]\d* passed\b", output):
+    if re.search(r"(?m)^(?:@pytest\.mark\.\w|-+ fixtures (?:defined from|used by) |\w+(?: \[\w+ scope\])? -- \S+\.py:\d+$|usage: .*pytest)", output) and not re.search(r"\b[1-9]\d* passed\b", output):
         return True
     if _ZERO_TESTS_RE.search(output) or re.search(r"No tests? (?:files )?(?:were )?found|\A\s*[sx]+(?:\s+\[[ \d/%]+\])?\s*\Z", output):
         return True

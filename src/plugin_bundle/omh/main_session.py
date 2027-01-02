@@ -650,9 +650,9 @@ def written(kwargs: Mapping[str, Any]) -> str | None:
 
 
 def relays_result(turn_id: object) -> bool:
-    """Whether this turn tells about a finished card, whose check OMH states in a line of its own."""
+    """Whether this turn tells a worker's news, a crash included: the claims in it are not this turn's own."""
     turn = _turns.get(str(turn_id))
-    return turn is not None and turn.results > 0
+    return turn is not None and (turn.results > 0 or turn.origin == "kanban_wake")
 
 
 def _own(text: str) -> str:

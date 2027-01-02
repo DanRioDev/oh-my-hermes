@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -101,12 +102,11 @@ class ThirdReviewTests(Case):
         with tempfile.TemporaryDirectory() as tmp:
             index = Path(tmp) / ".local/share/billion-context/sessions/index.db"
             index.parent.mkdir(parents=True)
-            db = sqlite3.connect(index)
-            self.addCleanup(db.close)
-            db.execute("CREATE TABLE blocks (block_id TEXT, session_id TEXT, active INTEGER, created_at INTEGER)")
-            with mock.patch.object(main_session, "_FOLDS_DB", index), \
+            with closing(sqlite3.connect(index)) as db, \
+                    mock.patch.object(main_session, "_FOLDS_DB", index), \
                     mock.patch.object(main_session, "arm_compaction_reset") as arm, \
                     mock.patch.dict(main_session._folds, clear=True):
+                db.execute("CREATE TABLE blocks (block_id TEXT, session_id TEXT, active INTEGER, created_at INTEGER)")
                 for count, (block, at) in enumerate((("b1", 10), ("b2", 10), ("b3", 11)), 1):
                     db.execute("INSERT INTO blocks VALUES (?, ?, 1, ?)", (block, SID, at))
                     db.commit()
@@ -194,18 +194,16 @@ class ReviewFindingTests(Case):
 
 class ProxyFoldTests(Case):
     def test_a_new_proxy_block_arms_the_reset_once(self) -> None:
-        import sqlite3
-
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "index.db"
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 db.execute("CREATE TABLE blocks (block_id TEXT, session_id TEXT, active INTEGER, created_at INTEGER)")
             with mock.patch.object(main_session, "_FOLDS_DB", path):
                 main_session.reset_compaction_resets()
                 main_session._arm_on_proxy_fold(SID)
                 self.assertNotIn(SID, main_session._compacted)
                 for at in (10, 20):
-                    with sqlite3.connect(path) as db:
+                    with closing(sqlite3.connect(path)) as db, db:
                         db.execute("INSERT INTO blocks VALUES (?, ?, 1, ?)", (f"b{at}", SID, at))
                     main_session._arm_on_proxy_fold(SID)
                     self.assertIn(SID, main_session._compacted)

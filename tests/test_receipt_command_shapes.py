@@ -1,6 +1,7 @@
 """A test run keeps its receipt in ordinary shell shapes, and a hidden failure never earns one."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import shlex
 import shutil
@@ -129,6 +130,7 @@ class ReceiptCommandShapeTests(unittest.TestCase):
             with self.subTest(shape=shape):
                 self.assertEqual(self._receipts(PASSING, shape), ())
 
+    @unittest.skipIf(importlib.util.find_spec("pytest") is None, "needs pytest")
     def test_pytest_that_exits_mid_run_or_only_xfails_earns_none(self) -> None:
         stopped = "import pytest\ndef test_a():\n    pass\ndef test_b():\n    pytest.exit('down', returncode=2)\n"
         xfail = "import pytest\n@pytest.mark.xfail\ndef test_a():\n    assert False\n"
@@ -137,6 +139,7 @@ class ReceiptCommandShapeTests(unittest.TestCase):
             self.assertEqual(self._receipts(stopped, shape), ())
         self.assertEqual(self._receipts(xfail, "{py} -B -m pytest test_case.py"), ())
 
+    @unittest.skipIf(importlib.util.find_spec("pytest") is None, "needs pytest")
     def test_quiet_pytest_that_only_skipped_earns_none(self) -> None:
         self.assertEqual(self._receipts(SKIPPED, "{py} -B -m pytest -qq test_case.py"), ())
         self.assertTrue(self._receipts(PASSING, "{py} -B -m pytest -qq test_case.py"))
@@ -182,6 +185,8 @@ class SeventhReviewTests(unittest.TestCase):
             ('export PYTEST_ADDOPTS="$PYTEST_ADDOPTS -q" && python -m pytest a.py', "@pytest.mark.trylast: mark a hook"),
             ("python -m pytest a.py", "@pytest.mark.trylast: mark a hook"),
             ("pytest a.py", "------ fixtures defined from _pytest.capture ------\ncapsys"),
+            ("pytest a.py", "------ fixtures used by test_a ------\ncapsys"),
+            ("pytest a.py", "cache -- .../_pytest/cacheprovider.py:556"),
             ("pytest a.py", "usage: pytest [options] [file_or_dir]"),
             ("go test -v -run ^TestA$ .", "=== RUN   TestA\n--- SKIP: TestA (0.00s)\nPASS\nok  x 0.1s"),
         ):
@@ -192,6 +197,7 @@ class SeventhReviewTests(unittest.TestCase):
         ran = "Ran 1 test in 0.001s\n\nOK"
         for command, output in (
             ("[[ -f a.py ]] && python3 -m unittest a.py", ran),
+            ("cd .; python.exe -m unittest a.py; echo done", ran + "\ndone"),
             ("pytest -q test_collectonly.py", "1 passed in 0.00s"),
             ("pytest -k PYTEST_ADDOPTS a.py", "1 passed in 0.00s"),
             ("export PYTEST_ADDOPTS=-q && pytest a.py", "1 passed in 0.00s"),
