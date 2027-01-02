@@ -8,9 +8,15 @@ export function reasoningDelta(c, p, show) {
     if (c.reasoningText) c.reasoningText += "\n\n"
   }
   if (!show || c.reasoningText?.length >= 131072) return false
+  // An answer already being written comes after the thinking.
+  if (!c.reasoningText) c.reasoningAt = c.messages.length - (c.messages.at(-1)?.streaming ? 1 : 0)
   c.reasoningText = ((c.reasoningText || "") + p.text).slice(0, 131072)
   return true
 }
+
+// One name for a turn's thinking from the first word to the finished answer, whatever rows arrive
+// in between. An opened block is found again by this name.
+export const reasoningKey = c => "turn-" + (c.turnStart ?? 0)
 
 export function stopReasoning(c) {
   if (!c.reasoningSince) return
@@ -30,7 +36,11 @@ export function finishTiming(c, answer, usage) {
     tokensPerSecond: outputTokens * 1000 / generatedMs,
     reasoningMs: Math.min(elapsedMs, c.reasoningMs || 0),
   }
-  if (c.reasoningText) answer.reasoningText = c.reasoningText
+  if (c.reasoningText) {
+    answer.reasoningText = c.reasoningText
+    answer.reasoningKey = reasoningKey(c)
+    answer.reasoningAt = c.reasoningAt
+  }
 }
 
 export function duration(ms) {

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+import queue
 import shutil
 import subprocess
 import sys
@@ -280,7 +281,8 @@ def worker_main(start_dir: Path) -> int:
     # Keep private, non-inheritable copies of the protocol pipes, then point
     # fds 0 and 1 away from them, so neither a test nor a process it spawns
     # can read a unit assignment or write into the result channel.
-    with os.fdopen(os.dup(0), "rb") as inbox, os.fdopen(os.dup(1), "wb") as channel:
+    inbox_fd = os.dup(0)
+    with os.fdopen(os.dup(1), "wb") as channel:
         sys.stdout.flush()
         with open(os.devnull, "rb") as null:
             os.dup2(null.fileno(), 0)
@@ -288,8 +290,27 @@ def worker_main(start_dir: Path) -> int:
         resolved = str(start_dir.resolve())
         if resolved not in sys.path:
             sys.path.insert(0, resolved)
-        for raw in inbox:
-            send_message(channel, {"unit": run_unit(json.loads(raw), channel)})
+        units: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
+        busy = threading.Event()
+
+        def receive() -> None:
+            # Opened here, never closed by the main thread: closing a reader this
+            # thread waits on would hang a worker that is unwinding from an interrupt.
+            with os.fdopen(inbox_fd, "rb") as inbox:
+                for raw in inbox:
+                    busy.set()
+                    units.put(raw)
+            if busy.is_set():
+                os._exit(1)  # the parent is gone: a unit that runs on would write into its removed temp root
+            units.put(None)
+
+        receiver = threading.Thread(target=receive, daemon=True)
+        receiver.start()
+        while (raw := units.get()) is not None:
+            report = run_unit(json.loads(raw), channel)
+            busy.clear()  # before the report: the parent may close the pipe as soon as it reads it
+            send_message(channel, {"unit": report})
+        receiver.join()
     return 0
 
 
@@ -318,6 +339,17 @@ class WorkerPool:
         self.command = command
         self.lock = threading.Lock()
         self.merged = MergedRun()
+        self.procs: list[subprocess.Popen[bytes]] = []
+        self.stopped = False
+
+    def stop(self) -> None:
+        """End every worker now, so none outlives an interrupted run."""
+
+        with self.lock:
+            self.stopped = True
+            self.pending.clear()
+            for proc in self.procs:
+                proc.kill()
 
     def next_unit(self) -> tuple[str, ...] | None:
         with self.lock:
@@ -350,7 +382,11 @@ class WorkerPool:
 
         temp_root = tempfile.mkdtemp(prefix=f"omh-shard-worker-{index}-")
         env = dict(os.environ, TMPDIR=temp_root, TEMP=temp_root, TMP=temp_root)
-        proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        with self.lock:
+            if self.stopped:
+                return
+            proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+            self.procs.append(proc)
         try:
             while (unit := self.next_unit()) is not None:
                 reply, running = exchange(proc, unit)
@@ -409,10 +445,17 @@ def run_parallel(units: list[tuple[str, ...]], workers: int, command: list[str])
 
     pool = WorkerPool(units, command)
     threads = [threading.Thread(target=pool.drive, args=(index,), daemon=True) for index in range(min(workers, len(units)))]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    except BaseException:
+        pool.stop()
+        for thread in threads:
+            if thread.ident is not None:
+                thread.join(timeout=10)
+        raise
     # Every worker died before the queue drained: nothing will report these.
     while (unit := pool.next_unit()) is not None:
         pool.lost(unit, f"no live worker was left to run {unit[0].rsplit('.', 2)[0]}")
@@ -491,4 +534,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # The run's private temp directory: workers and their temp roots live inside it,
+    # so a killed parent leaves nothing behind either.
+    sys.path.append(str(Path(__file__).resolve().parents[2] / "tests"))
+    import _run_temp  # noqa: F401
+
     raise SystemExit(main())

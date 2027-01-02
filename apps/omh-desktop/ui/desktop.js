@@ -166,6 +166,7 @@ const action = (handler) => Promise.resolve().then(handler).catch(report)
 const valid = (c) => s.connected && !s.restoring && c === s.c
 const windows = windowPicker(s, { call, render, modal, notify, switchModel, valid })
 let paintedNav = ""
+let paintedPage = ""
 let painted,
   timer,
   refreshTimer,
@@ -413,6 +414,7 @@ function render() {
       ? Array.from(document.querySelectorAll("details[open][data-row]"), (e) => ({
         key: e.dataset.row,
         visibleTool: e.matches(".toolStep") && !e.closest("details:not([open])"),
+        top: e.querySelector(":scope > pre")?.scrollTop || 0,
       }))
       : []
   const scroll = [
@@ -468,11 +470,18 @@ function render() {
   // Leave the navigation DOM and its scroll position intact while replies stream.
   // Reconcile #mainView incrementally so text selection, focus, open disclosures,
   // and mounted localhost preview iframes survive live updates without teardown.
-  const main = $("#mainView")
-  if (main && paintedNav === navigation) patchHtml(main, content)
-  else {
+  const main = $("#mainView"), sidebarChanged = paintedNav !== navigation
+  const page = s.connected ? s.page : "offline"
+  paintedNav = navigation
+  // Another conversation must not inherit what was opened or selected in this one.
+  if (main && painted === s.c && (!sidebarChanged || paintedPage === page)) {
+    if (sidebarChanged) {
+      $("#conversationSidebar")?.remove()
+      main.insertAdjacentHTML("beforebegin", navigation)
+    }
+    patchHtml(main, content)
+  } else {
     app.innerHTML = navigation + '<div id="mainView">' + content + "</div>"
-    paintedNav = navigation
     // A rebuilt panel must continue its exit, not play it again.
     if (s.c.dock?.leave)
       for (const motion of $(".graphlayer.leaving")?.getAnimations?.() || [])
@@ -495,6 +504,10 @@ function render() {
     const field = $("#" + key)
     if (field && value != null && painted === s.c && key !== "draft") field.value = value
   }
+  // Patching leaves a focused field alone. Typing reaches c.draft first, so a difference here
+  // means the app changed the draft: it was sent, queued or restored, or another chat is open.
+  const composer = $("#draft"), draft = (s.c.draft || "").replace(/\r\n?/g, "\n")
+  if (composer && composer.value !== draft) composer.value = draft
   if (painted === s.c && priorDecision === $(".decision")?.dataset.key && $(".interviewBody"))
     $(".interviewBody").scrollTop = interviewScroll
   if (painted === s.c)
@@ -509,10 +522,13 @@ function render() {
     const detail = $('.dialog details[data-default-open][data-row="' + key + '"]')
     if (detail) detail.open = false
   }
-  for (const { key, visibleTool } of opened) {
+  for (const { key, visibleTool, top } of opened) {
     const detail = $('details[data-row="' + key + '"]')
     if (!detail) continue
     detail.open = true
+    // A rebuilt page starts long text at its first line. Return to the line being read.
+    const text = top && detail.querySelector(":scope > pre")
+    if (text && text.scrollTop !== top) text.scrollTop = top
     // A second call can wrap an already expanded single step in a new batch.
     for (let group = visibleTool && detail.parentElement?.closest(".previousSteps, .workFold"); group;
       group = group.parentElement?.closest(".previousSteps, .workFold")) group.open = true
@@ -565,6 +581,7 @@ function render() {
   if (painted !== s.c && !s.page)
     $("nav .thread.sel")?.scrollIntoView?.({ block: "nearest" })
   painted = s.c
+  paintedPage = page
   if (bottom && $(".content")) $(".content").scrollTop = $(".content").scrollHeight
   mountMedia(s.connected ? s.c : null, s.modal?.image)
   if ($("#query") || $("#modelQuery")) filter()
@@ -1093,13 +1110,16 @@ async function loadCatalog(c = null) {
   }
 }
 
+// Hangul typed as NFC must find the same text stored as NFD, and the reverse.
+const searchText = value => value.normalize("NFC").toLowerCase()
+
 function filter() {
   const input = $("#query") || $("#modelQuery")
   if (!input) return
-  const value = input.value.trim().toLowerCase()
+  const value = searchText(input.value.trim())
   const root = input.closest(".dialog,.pop")
   root.querySelectorAll(".listitem,.choice").forEach((node) => {
-    node.hidden = !(node.textContent + " " + node.title).toLowerCase().includes(value)
+    node.hidden = !searchText(node.textContent + " " + node.title).includes(value)
   })
   root.querySelectorAll(".section").forEach((group) => {
     group.hidden = !group.querySelector(".listitem:not([hidden])")
@@ -2272,9 +2292,10 @@ function finder(label, groups, options = {}) {
     { wide: true, ...options },
   )
 }
-function highlightSnippet(text, query) {
+function highlightSnippet(raw, query) {
+  const text = raw.normalize("NFC")
   const safe = esc(text)
-  const q = String(query || "").trim()
+  const q = String(query || "").trim().normalize("NFC")
   if (!q) return safe
   const lower = text.toLowerCase()
   const idx = lower.indexOf(q.toLowerCase())
@@ -2474,9 +2495,11 @@ function palette(onlyCommands = false) {
     return item("session:" + i, "chat", alias || title(t), meta)
   }).join("")
   const commandsList = catalogFor(s).list.map(({ name, description, skill }) => item("insert:" + name, skill ? "spark" : "term", "/" + name, description)).join("")
+  // Rows stay on screen while the list refreshes, so an index must keep naming the same chat.
+  const sessionIds = s.sessions.map(t => t.id)
   const searchSlot = '<div id="paletteSearchResults"></div>'
   if (s.offline) {
-    const opened = finder("Search local history", [["Conversations", sessions]], { palette: true, searchResults: [] })
+    const opened = finder("Search local history", [["Conversations", sessions]], { palette: true, searchResults: [], sessionIds })
     opened.content += searchSlot
     render()
     $("#query")?.focus()
@@ -2486,7 +2509,7 @@ function palette(onlyCommands = false) {
     ["Actions", actions],
     ["Conversations", onlyCommands ? "" : sessions],
     ["Commands", commandsList],
-  ], { palette: !onlyCommands, searchResults: [] })
+  ], { palette: !onlyCommands, searchResults: [], sessionIds })
   if (!onlyCommands) {
     opened.content += searchSlot
     render()
@@ -3317,8 +3340,20 @@ async function act(element, shiftKey = false) {
       return
     }
     case "session":
-    case "sessionTab":
-      return activate(s.sessions[idx], key === "sessionTab")
+    case "sessionTab": {
+      const id = m?.sessionIds?.[idx]
+      const row = id ? s.sessions.find(row => row.id === id) : s.sessions[idx]
+      if (id && !row) {
+        const query = $("#query")?.value || ""
+        palette()
+        const input = $("#query")
+        if (input) input.value = query
+        filter()
+        searchPaletteMessages(query)
+        return notify("That conversation is no longer in the list.")
+      }
+      return activate(row, key === "sessionTab")
+    }
     case "reloadSession":
       return recover()
     case "refresh":
@@ -3898,6 +3933,15 @@ app.addEventListener("change", (e) => {
     document.getElementById(input.id)?.focus({preventScroll:true})
   }
 })
+// Another conversation can open while a word is still being composed, and painting waits for the word.
+// Until then the field belongs to the conversation on screen, not to the one that opened.
+function keepPaintedDraft(field) {
+  if (!painted || painted === s.c) return false
+  painted.draft = field.value
+  delete painted.recall
+  updateDraft(painted)
+  return true
+}
 app.addEventListener("input", (e) => {
   if (s.page === "appearance" && e.target.dataset?.adjust) {
     const field = e.target, key = field.dataset.adjust
@@ -3907,6 +3951,7 @@ app.addEventListener("input", (e) => {
     return
   }
   if (e.target.id === "draft") {
+    if (keepPaintedDraft(e.target)) return
     clearPrompt(s.c)
     delete s.c.recall
     s.c.draft = e.target.value
@@ -3993,6 +4038,11 @@ app.addEventListener("compositionstart", (e) => {
 app.addEventListener("compositionend", (e) => {
   composing = false
   if (e?.target?.id === "draft" && typeof e.target.value === "string") {
+    if (keepPaintedDraft(e.target)) {
+      render()
+      if (!s.modal) $("#draft")?.focus()
+      return
+    }
     s.c.draft = e.target.value
   }
   fit()

@@ -295,6 +295,31 @@ class WorkerDeathTests(unittest.TestCase):
         self.assertIn("test_alpha.TestAlpha.test_two", payload["executed"])
         self.assert_exactly_once(payload)
 
+    def test_an_interrupted_test_ends_its_worker_instead_of_hanging_the_run(self) -> None:
+        # The worker unwinds while its receiver thread still waits for the next
+        # unit, and the parent waits for the worker with that pipe open.
+        write_modules(self.root, {
+            "test_alpha": _PASSING.format(name="Alpha"),
+            "test_dying": _DYING.replace("os._exit(3)", "raise KeyboardInterrupt"),
+        })
+        plan_path = plan(self.root)
+        out = self.root / "out.json"
+        # Its own deadline: `run_tool` would wait ten minutes for a hang.
+        with subprocess.Popen(
+            [sys.executable, str(RUN_PY), "--plan", str(plan_path), "--lane", "fixture", "--shard", "0",
+             "--out", str(out), "--start-dir", str(self.root), "--workers", "2"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        ) as run:
+            try:
+                _, stderr = run.communicate(timeout=60)
+            except subprocess.TimeoutExpired:
+                run.kill()
+                self.fail("the run hung on a worker whose test was interrupted")
+        self.assertEqual(run.returncode, 1, stderr)
+        self.assertIn("while running test_dying.TestDying.test_two", stderr)
+        self.assertIn("KeyboardInterrupt", stderr)
+        self.assert_exactly_once(json.loads(out.read_text(encoding="utf-8")))
+
     def test_every_worker_dying_leaves_no_test_unaccounted(self) -> None:
         write_modules(self.root, {
             "test_alpha": _PASSING.format(name="Alpha"),

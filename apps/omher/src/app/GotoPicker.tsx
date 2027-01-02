@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { createPortal } from "react-dom";
 import "./gotoPicker.css";
 import { t, type Key } from "../i18n";
-import { getStore, selectAsks, selectSidebarBots, useStore } from "../state/store";
+import { askFrom, botNames, botShown, chatTarget, getStore, selectAsks, selectSidebarBots, useStore } from "../state/store";
 import { getSessions, useSessions } from "../sessions/sessions";
 import { isTerminalRec, termDisplayTitle, termFallbackName, termMarkAgent, tildePath } from "../sessions/agents";
 import { isRemote } from "../sessions/rterm";
@@ -23,7 +23,7 @@ import { isMac } from "./shortcuts";
 import { composing } from "../lib/ime";
 import { jumpToSpaceCwd } from "../sidebar/SpaceRail";
 import { recordMru, useMru } from "./mru";
-import { buildGotoItems, filterGotoItems, groupGotoItems, type GotoItem, type GotoSection } from "./gotoModel";
+import { buildGotoItems, filterGotoItems, groupGotoItems, threadSubtitle, type GotoItem, type GotoSection } from "./gotoModel";
 
 const SECTION_KEY: Record<GotoSection, Key> = {
   needs: "goto.secNeeds",
@@ -141,6 +141,9 @@ function runGotoItem(item: GotoItem): boolean {
   }
 }
 
+/** DOM id of an item's row; an item id can hold a path, and an id with a space cannot be referenced. */
+const optionId = (item: GotoItem) => `goto-opt-${encodeURIComponent(item.id)}`;
+
 function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
   const s = useStore();
   const ss = useSessions();
@@ -152,7 +155,9 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
   const pendingReqs = usePendingRequests();
   const agentVer = useAgentStatesVersion();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The selected item's id; null takes the first row, for a dialog just opened or a new query.
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const lastActive = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -162,7 +167,11 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
 
   const allItems = useMemo(() => {
     const bots = selectSidebarBots(s);
-    const botNames = new Map(bots.map((b) => [b.name, b.display_name || b.name]));
+    const known = botNames(s);
+    const threadOf = (bot: string, thread: string | null | undefined) => {
+      const row = thread ? s.threads[bot]?.find((r) => r.thread === thread) : undefined;
+      return row && { title: row.title.trim() || t("thread.untitled"), cwd: row.cwd, displayCwd: tildePath(row.cwd, ss.home) };
+    };
     const termRows = ss.list.filter((r) => isTerminalRec(ss.agents, r) && !isRemote(r));
     const askSet = new Set(tAsks.map((a) => a.session));
     const pendingSet = new Set(pendingReqs.map((p) => p.sessionId));
@@ -172,12 +181,18 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
       ((rec.status === "running" || rec.status === "starting") && needsYou(agentStateOf(rec.id)));
 
     const asks = [
-      ...selectAsks(s).map((a) => ({
-        bot: a.bot,
-        id: a.item.id,
-        title: botNames.get(a.bot) ?? a.bot,
-        ts: a.ts,
-      })),
+      ...selectAsks(s).map((a) => {
+        const { bot, session } = chatTarget(a.bot, known);
+        const thread = threadOf(bot, session);
+        return {
+          bot: a.bot,
+          id: a.item.id,
+          title: thread?.title ?? askFrom(s, a.bot),
+          subtitle: thread && threadSubtitle(botShown(s, a.bot), thread.displayCwd),
+          cwd: thread?.cwd,
+          ts: a.ts,
+        };
+      }),
       ...tAsks.map((a) => {
         const rec = ss.list.find((r) => r.id === a.session);
         const name = rec ? pickTitle(rec, termFallbackName(rec, ss.agents)).title : a.session;
@@ -220,6 +235,11 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
       working: !!s.chats[b.name]?.turn,
     }));
 
+    const threads = mru.flatMap((e) => {
+      const row = e.kind === "bot" && threadOf(e.bot, e.thread);
+      return row ? [{ bot: e.bot, thread: e.thread!, ...row }] : [];
+    });
+
     const sessionInputs = ss.list.map((rec) => {
       const act = termActs.get(rec.id);
       return {
@@ -248,6 +268,7 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
       mru,
       spaces,
       bots: botInputs,
+      threads,
       sessions: sessionInputs,
       actionLabels: {
         autoSplit: t("goto.actAutoSplit"),
@@ -268,13 +289,14 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
   const filtered = useMemo(() => filterGotoItems(allItems, query), [allItems, query]);
   const grouped = useMemo(() => groupGotoItems(filtered), [filtered]);
 
-  useEffect(() => {
-    setActive(0);
-  }, [query]);
+  // -1 once the selected item left the list: Enter must not run the one that took its place.
+  const active = activeId === null ? (filtered.length ? 0 : -1) : filtered.findIndex((item) => item.id === activeId);
 
   useEffect(() => {
-    if (active >= filtered.length && filtered.length > 0) setActive(filtered.length - 1);
-  }, [active, filtered.length]);
+    if (active < 0) return;
+    lastActive.current = active;
+    setActiveId(filtered[active].id);
+  }, [active, filtered]);
 
   useEffect(() => {
     const el = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
@@ -289,6 +311,12 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
     [onClose],
   );
 
+  const step = (by: 1 | -1) => {
+    // with nothing selected, go on from where the selection was
+    const from = active >= 0 ? active : Math.min(lastActive.current, filtered.length) - (by === 1 ? 1 : 0);
+    setActiveId(filtered[(from + by + filtered.length) % filtered.length].id);
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (composing(e)) return;
     if (e.key === "Escape") {
@@ -299,22 +327,22 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
     }
     if (e.key === "Tab") {
       e.preventDefault();
-      if (filtered.length) setActive((i) => (i + (e.shiftKey ? -1 : 1) + filtered.length) % filtered.length);
+      if (filtered.length) step(e.shiftKey ? -1 : 1);
       return;
     }
     if (!filtered.length) return;
     if (e.key === "ArrowDown" || (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "n" || e.key === "j"))) {
       e.preventDefault();
-      setActive((i) => (i + 1) % filtered.length);
+      step(1);
     } else if (e.key === "ArrowUp" || (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "p" || e.key === "k"))) {
       e.preventDefault();
-      setActive((i) => (i - 1 + filtered.length) % filtered.length);
+      step(-1);
     } else if (e.key === "Home") {
       e.preventDefault();
-      setActive(0);
+      setActiveId(filtered[0].id);
     } else if (e.key === "End") {
       e.preventDefault();
-      setActive(filtered.length - 1);
+      setActiveId(filtered[filtered.length - 1].id);
     } else if (e.key === "Enter") {
       e.preventDefault();
       const item = filtered[active];
@@ -342,6 +370,8 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
         aria-label={t("goto.title")}
         data-testid="goto-picker"
         onKeyDown={onKeyDown}
+        // a press outside the input, even one dragged off its row, must not take the focus from it
+        onMouseDown={(e) => e.target !== inputRef.current && e.preventDefault()}
       >
         <div className="goto-head">
           <svg className="goto-search-ic" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
@@ -353,11 +383,17 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
             type="search"
             className="goto-input"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveId(null);
+            }}
             placeholder={t("goto.placeholder")}
             aria-label={t("goto.placeholder")}
+            role="combobox"
+            aria-expanded="true"
             aria-autocomplete="list"
             aria-controls="goto-listbox"
+            aria-activedescendant={active >= 0 ? optionId(filtered[active]) : undefined}
             data-testid="goto-input"
           />
           <kbd className="goto-esc" aria-hidden="true">{isMac() ? "⎋" : "Esc"}</kbd>
@@ -377,13 +413,16 @@ function GotoDialog({ onClose }: { onClose: (restore: boolean) => void }) {
                   return (
                     <button
                       key={item.id}
+                      id={optionId(item)}
                       type="button"
                       role="option"
+                      tabIndex={-1}
                       aria-selected={on}
                       className={`goto-row${on ? " active" : ""}`}
                       data-testid="goto-row"
                       data-goto-id={item.id}
-                      onMouseEnter={() => setActive(idx)}
+                      // a list that moves under a still pointer must not take the selection
+                      onMouseMove={(e) => (e.movementX || e.movementY) && setActiveId(item.id)}
                       onClick={() => pick(item)}
                     >
                       {item.badge ? (
