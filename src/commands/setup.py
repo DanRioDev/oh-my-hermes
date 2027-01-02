@@ -732,8 +732,11 @@ def cmd_update(args: argparse.Namespace) -> int:
         agent_skills = payload.get("agent_skills")
         if agent_skills and "refreshed_files" in agent_skills:
             count = agent_skills["refreshed_files"]
-            print(f"Agent Skills (Codex/.agents): refreshed {count} files" if count
+            print(f"Agent Skills (Codex/.agents): refreshed {count} files" if count or agent_skills.get("kept_local_files")
                   else "Agent Skills (Codex/.agents): already up to date")
+            for warning in agent_skills.get("warnings", []):
+                if warning.startswith("Kept "):
+                    print(f"  {warning}")
         if primary_registration and primary_registration.get("note"):
             print(f"  {primary_registration['note']}")
         _print_display_release_lines(primary_registration, profile_results)
