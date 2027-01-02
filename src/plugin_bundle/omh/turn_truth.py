@@ -234,6 +234,7 @@ class TurnTruth:
     failed_tools: tuple[FailedToolRecord, ...]
     receipts: ReceiptLedger
     executed_tools: frozenset[str]
+    unread: frozenset[str] = frozenset()  # "tested" / "pushed": ran clean, result not provable
 
 
 class _MutableTurnState:
@@ -247,6 +248,7 @@ class _MutableTurnState:
         "verifications",
         "failures_or_blocks",
         "executed_tools",
+        "unread",
     )
 
     def __init__(self) -> None:
@@ -259,6 +261,7 @@ class _MutableTurnState:
         self.verifications: list[VerificationReceipt] = []
         self.failures_or_blocks: list[FailureOrBlockReceipt] = []
         self.executed_tools: set[str] = set()
+        self.unread: set[str] = set()
 
     def snapshot(self, session_id: str, turn_id: str) -> TurnTruth:
         return TurnTruth(
@@ -275,6 +278,7 @@ class _MutableTurnState:
                 failures_or_blocks=tuple(self.failures_or_blocks),
             ),
             executed_tools=frozenset(self.executed_tools),
+            unread=frozenset(self.unread),
         )
 
 
@@ -798,6 +802,8 @@ def _record_terminal_unlocked(
                 error_line=err_line,
             ),
         )
+        if _TEST_ATTEMPT_RE.search(command):
+            state.unread.discard("tested")
         test_info = _classify_test_or_check(command)
         if test_info is not None and exit_code not in (None, 0):
             head, targets = test_info
@@ -810,6 +816,11 @@ def _record_terminal_unlocked(
 
     # 1. Test/check receipt. Color changes presentation, not what the runner proved.
     check_output = _ANSI_SGR_RE.sub("", output)
+    if (_TEST_ATTEMPT_RE.search(command) and not _NEVER_RUNS_RE.search(command) and not _INFO_FLAG_RE.search(command)
+            and not _RUNNER_FAILURE_RE.search(check_output) and not _only_skipped(check_output)):
+        state.unread.add("tested")
+    if _PUSH_ATTEMPT_RE.search(command) and not _INFO_FLAG_RE.search(command) and not _PUSH_FAILED_RE.search(check_output):
+        state.unread.add("pushed")
     test_info = _classify_test_or_check(command)
     mixed = test_info is None
     if mixed:
@@ -839,6 +850,9 @@ def _record_terminal_unlocked(
             return
         # unittest always prints its count, so silence means it never reached the summary.
         if _FAILED_FOOTER_RE.search(check_output) or (test_info[0] == "unittest" and not check_output.strip()):
+            return
+        # A make target can run anything, so its output has to show the pass.
+        if test_info[0].startswith("make ") and not _proven_passes(check_output):
             return
         # A redirect that left nothing to read may have hidden "Ran 0 tests", which older Pythons exit 0 on.
         runs_tests = bool({"unittest", "pytest", "cargo"} & set(test_info[0].split("+")))
@@ -1030,6 +1044,14 @@ def _command_head(command: str) -> str:
 
 def _unwrap_runner(tokens: list[str]) -> list[str]:
     core = _strip_env_prefix(tokens)
+    # `time cmd` and `timeout 300 cmd` exit with the command's status; a timeout exits nonzero.
+    while len(core) > 1:
+        if core[0] == "time" and not core[1].startswith("-"):
+            core = core[1:]
+        elif core[0] == "timeout" and len(core) > 2 and re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", core[1]):
+            core = core[2:]
+        else:
+            break
     if not core:
         return []
     head = _basename(core[0])
@@ -1042,6 +1064,8 @@ def _unwrap_runner(tokens: list[str]) -> list[str]:
             if flag in {"--group", "--with", "--python", "--directory", "-C", "--project", "--package"} and idx < len(core):
                 idx += 1
         return _strip_env_prefix(core[idx:])
+    if head in {"pnpm", "yarn"} and len(core) >= 2 and core[1] in {"vitest", "jest"}:
+        return core[1:]
     if head in {"npx", "bunx"} and len(core) >= 2:
         idx = 1
         while idx < len(core) and core[idx].startswith("-"):
@@ -1082,6 +1106,9 @@ def _segment_test_or_check(tokens: list[str]) -> tuple[str, tuple[str, ...]] | N
 
     if head == "omh":
         return _classify_omh_check(rest)
+
+    if head == "make" and rest in (["test"], ["check"]):
+        return f"make {rest[0]}", ()
 
     if head == "go" and rest and rest[0] in {"test", "vet"}:
         targets = tuple(tok for tok in rest[1:] if not tok.startswith("-"))[:8]
@@ -1329,6 +1356,8 @@ def _shell_statements(command: str) -> list[tuple[list[str], str]] | None:
 
 def _keeps_summary(stage: list[str]) -> bool:
     """`tail` of at least three lines and no file operand: keeps a runner's closing summary or failure."""
+    if stage[:1] == ["tee"]:  # passes everything through
+        return all(t == "-a" or _PLAIN_FILE_RE.fullmatch(t) for t in stage[1:])
     if not stage or stage[0] != "tail":
         return False
     rest = " ".join(stage[1:])
@@ -1585,14 +1614,30 @@ def _is_exact_single_gh_pr_create(command: str) -> bool:
     return True
 
 
+# A runner or `git push` in command position, whatever the rest of the line looks like.
+_AT_COMMAND: Final = r"(?:^|[;&|\n(]\s*)(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:time|timeout\s+\S+|nice|env|uv\s+run|poetry\s+run|npx|bunx)\s+)*"
+_TEST_ATTEMPT_RE: Final = re.compile(
+    _AT_COMMAND + r"(?:(?:\S*/)?python[\d.]*\s+(?:-\w+\s+)*-m\s+(?:pytest|unittest)|(?:\S*/)?(?:pytest|jest|vitest|tox|nox)"
+    r"|(?:npm|pnpm|yarn|bun)\s+(?:run\s+|exec\s+)?(?:test|vitest|jest)|make\s+(?:test|check)|(?:go|cargo)\s+test"
+    r"|(?:(?:bash|sh|zsh)\s+)?\S*/(?:verify|test|check|run[-_]?tests?)[\w-]*\.(?:sh|py))(?![\w.-])")
+_PUSH_ATTEMPT_RE: Final = re.compile(_AT_COMMAND + r"git\s+(?:-[Cc]\s+\S+\s+)*push(?![\w-])")
+_PUSH_FAILED_RE: Final = re.compile(r"(?m)^(?:fatal|error):|\[(?:remote )?rejected\]")
+_INFO_FLAG_RE: Final = re.compile(r"(?<!\S)(?:--help|--version|--dry-run|--collect-only)(?!\S)")
+
+
 def _classify_git_push(command: str, output: str) -> tuple[str, str, str] | None:
     """Exact single-``git push`` classifier returning ``(repo, ref, sha)`` or ``None``."""
-    non_cd = _non_cd_segments(command)
-    if not non_cd or len(non_cd) != 1:
+    # Other steps may stand around the push: the ref update it printed is the proof, and a refusal voids it.
+    if _PUSH_FAILED_RE.search(output):
         return None
-    core = non_cd[0]
-    if _basename(core[0]) != "git":
+    pushes = []
+    for tokens, _ in _shell_statements(command) or ():
+        core = _strip_env_prefix(tokens)
+        if core and _basename(core[0]) == "git" and "push" in core:
+            pushes.append(core)
+    if len(pushes) != 1:
         return None
+    core = pushes[0]
     idx = 1
     while idx < len(core) and core[idx].startswith("-"):
         flag = core[idx]
@@ -1611,12 +1656,17 @@ def _classify_git_push(command: str, output: str) -> tuple[str, str, str] | None
     to_match = _GIT_PUSH_TO_RE.search(output)
     if to_match:
         repo = to_match.group(1).strip()
-    sha_match = _GIT_PUSH_SHA_RE.search(output)
+    # A fetch or pull beside it prints ref updates too; only what follows "To <remote>" is the push's.
+    alone = len(_shell_statements(command) or ()) == 1
+    if not alone and (not to_match or "Everything up-to-date" in output):
+        return None
+    start = to_match.end() if to_match else 0
+    sha_match = _GIT_PUSH_SHA_RE.search(output, start)
     if sha_match:
         sha = sha_match.group(2)
         ref = sha_match.group(4)
     else:
-        new_match = _GIT_PUSH_NEW_RE.search(output)
+        new_match = _GIT_PUSH_NEW_RE.search(output, start)
         if not new_match:
             return None  # exit zero includes "Everything up-to-date"
         ref = new_match.group(2)

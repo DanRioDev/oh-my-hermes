@@ -64,7 +64,8 @@ def _force_retry(response: Any, request: Any, session_id: str, turn_id: str) -> 
     if carrier is None or truth is None:
         return
     outcome = claim_guard.evaluate_reply(content, truth, relayed=main_session.relays_result(turn_id))
-    if not outcome.notice or outcome.mode != claim_guard.MODE_ON or not turn_truth.claim_retry(session_id, turn_id):
+    if (not outcome.notice or outcome.mode != claim_guard.MODE_ON
+            or not claim_guard.warrants_retry(outcome, truth) or not turn_truth.claim_retry(session_id, turn_id)):
         return
     correction = (
         f"{outcome.notice}\nThis is not a tool result. Your reply was not accepted as final. Run the missing check or "

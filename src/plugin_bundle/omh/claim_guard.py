@@ -186,6 +186,15 @@ _FUTURE_OR_NEGATED_CLAIM_RE: Final = re.compile(
     r")"
 )
 
+# Read against the words before a claim. "no/never" must touch it, an unsure verb must govern it,
+# and "until/once" must open it; "after the fix, all tests pass" still claims.
+_UNCLAIMED_BEFORE_RE: Final = re.compile(
+    r"(?i)(?:\b(?:no|none\s+of\s+the|not|never|nem|nunca|nenhum|n[aã]o)\s+(?:(?:all|the|a|os|have|has|yet|actually|ever)\s+){0,2}"
+    r"|(?:\b(?:not|never|cannot|unable\s+to|n[aã]o|sem)\b|n't\b)(?:(?!\b(?:and|but|so|e|mas)\b)[^,;:]){0,40}?"
+    r"\b(?:verify|confirm|know|check|say|claim|sure|certain|guarantee|ensure|verificar|confirmar|sei|saber|garantir|certeza)\b"
+    r"(?:(?!\b(?:and|but|so|e|mas)\b)[^,;:])*"
+    r"|\b(?:until|unless|whether|if|once|at[eé](?:\s+que)?|assim\s+que|se|caso)\s+(?:[\w']+\s+){0,3})\Z")
+
 # A denial or failure covers its own clause only: "não testei, mas já subi" still claims the push.
 _CONTRAST_RE: Final = re.compile(r"(?i)[,;]?\s+\b(?:but|mas|por[eé]m)\b\s+")
 _BARE_DONE_RE: Final = re.compile(r"(?i)\A[\s*_]*(?:all\s+done|done|pronto|feito)[\s.!*_✅]*\Z")
@@ -352,6 +361,10 @@ def _is_sentence_exempt(sentence: str) -> bool:
     return False
 
 
+def _claims(pattern: re.Pattern[str], sentence: str) -> list[re.Match[str]]:
+    return [m for m in pattern.finditer(sentence) if not _UNCLAIMED_BEFORE_RE.search(sentence[:m.start()])]
+
+
 def _candidate_tool_pairs(bound_tools: frozenset[str]) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = list(_TOOL_ALIASES)
     seen = {alias for alias, _ in pairs}
@@ -509,22 +522,20 @@ def detect_receipt_gaps(reply_text: str, truth: turn_truth.TurnTruth) -> tuple[R
             _REPORTED_FAILURE_RE.search(part) and (_TEST_WORD_RE.search(part) or not _DELIVERY_RE.search(part))
             for part in _CONTRAST_RE.split(whole))
 
-        test_claims = _CLAIM_TESTED_RE.finditer(sentence)
         if not has_passing_test and any(
-            not re.search(r"(?i)\b(?:not|nem|n[aã]o)\s*$", sentence[:claim.start()])
-            and (not claim.lastgroup or not no_pass_claimed) for claim in test_claims
+            not claim.lastgroup or not no_pass_claimed for claim in _claims(_CLAIM_TESTED_RE, sentence)
         ):
             _add("tested")
 
-        if not no_pass_claimed and _CLAIM_FIXED_RE.search(sentence):
+        if not no_pass_claimed and _claims(_CLAIM_FIXED_RE, sentence):
             if not (has_file_edit and (has_passing_test or has_passing_verify)):
                 _add("fixed")
 
-        if not reporting_failure and _CLAIM_PUSHED_RE.search(sentence):
+        if not reporting_failure and _claims(_CLAIM_PUSHED_RE, sentence):
             if not has_push:
                 _add("pushed")
 
-        if not reporting_failure and _CLAIM_MERGED_RE.search(sentence):
+        if not reporting_failure and _claims(_CLAIM_MERGED_RE, sentence):
             claimed_prs = {f"#{m.group(1)}" for m in _CLAIMED_PR_NUM_RE.finditer(sentence)}
             if claimed_prs:
                 if not claimed_prs.issubset(merged_pr_refs):
@@ -532,15 +543,15 @@ def detect_receipt_gaps(reply_text: str, truth: turn_truth.TurnTruth) -> tuple[R
             elif not has_merge:
                 _add("merged")
 
-        if not no_pass_claimed and _CLAIM_WORKS_RE.search(sentence):
+        if not no_pass_claimed and _claims(_CLAIM_WORKS_RE, sentence):
             if not (has_passing_verify or has_passing_test):
                 _add("works")
 
-        if not reporting_failure and _CLAIM_PR_OPENED_RE.search(sentence):
+        if not reporting_failure and _claims(_CLAIM_PR_OPENED_RE, sentence):
             if not has_pr:
                 _add("opened PR")
 
-        if not reporting_failure and _CLAIM_VERIFIED_RE.search(sentence):
+        if not reporting_failure and _claims(_CLAIM_VERIFIED_RE, sentence):
             if not (has_passing_verify or has_passing_test):
                 _add("verified")
 
@@ -589,6 +600,16 @@ def _format_receipt_notice(gaps: tuple[ReceiptGapFinding, ...], truth: turn_trut
     verbs = ", ".join(g.verb for g in gaps)
     summary = _summarize_receipts(truth)
     return f'{RECEIPT_NOTICE_PREFIX} Claimed "{verbs}" without a matching same-turn receipt. Observed this turn: {summary}.'
+
+
+# What an unread run could have shown. The notice still says there is no receipt.
+_UNREAD_COVERS: Final = {"tested": {"tested", "fixed", "works", "verified", "done"}, "pushed": {"pushed"}}
+
+
+def warrants_retry(outcome: GuardOutcome, truth: turn_truth.TurnTruth) -> bool:
+    """False when every gap is about a step that did run and showed no failure, in a shape no rule reads."""
+    covered = set().union(*(_UNREAD_COVERS[kind] for kind in truth.unread))
+    return bool(outcome.false_denials) or any(gap.verb not in covered for gap in outcome.receipt_gaps)
 
 
 def evaluate_reply(reply_text: str, truth: turn_truth.TurnTruth, *, relayed: bool = False) -> GuardOutcome:
@@ -648,7 +669,7 @@ def pre_verify_nudge(*, session_id: object, reply_text: object, attempt: int = 0
             turn_truth.record_event("receipt_gap_shadow", session_id=sid, turn_id=tid, detail=outcome.receipt_notice)
         return ""
 
-    if not turn_truth.claim_retry(sid, tid):
+    if not warrants_retry(outcome, truth) or not turn_truth.claim_retry(sid, tid):
         return ""
 
     lines: list[str] = []

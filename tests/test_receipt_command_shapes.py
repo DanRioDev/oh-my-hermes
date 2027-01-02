@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from omh.plugin_bundle.omh import turn_truth
+from omh.plugin_bundle.omh import claim_guard, turn_truth
 
 PASSING = "import unittest\nclass T(unittest.TestCase):\n    def test_it(self):\n        pass\n"
 FAILING = PASSING.replace("pass\n", "self.fail('x')\n")
@@ -222,6 +222,78 @@ class SeventhReviewTests(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertTrue(self._passed(command, output))
+
+
+class HonestReplyRetryTests(unittest.TestCase):
+    """A retry is for a claim nothing ran behind, never for honest wording or an unreadable run."""
+
+    PUSHED = "To github.com:a/b.git\n   1a2b3c4..5d6e7f8  x -> x"
+
+    def _judge(self, reply: str, command: str = "", output: str = "", exit_code: int = 0) -> tuple[bool, bool]:
+        turn_truth.reset_for_tests()
+        turn_truth.record_bound("s", "t", ["terminal"])
+        if command:
+            turn_truth.record_tool({"session_id": "s", "turn_id": "t", "tool_name": "terminal",
+                                    "args": {"command": command}, "status": "ok",
+                                    "result": json.dumps({"output": output, "exit_code": exit_code})})
+        truth = turn_truth.get("s", "t")
+        outcome = claim_guard.evaluate_reply(reply, truth=truth)
+        return bool(outcome.notice), bool(outcome.notice) and claim_guard.warrants_retry(outcome, truth)
+
+    def test_negated_unsure_or_not_yet_claims_are_left_alone(self) -> None:
+        for reply in (
+            "I haven't been able to verify that the tests pass.", "I could not confirm the tests pass.",
+            "No tests passed.", "I never pushed it.", "Wait until the tests pass before merging.",
+            "Não sei se os testes passaram.",
+        ):
+            with self.subTest(reply=reply):
+                self.assertEqual(self._judge(reply), (False, False))
+
+    def test_a_negation_elsewhere_in_the_sentence_still_claims(self) -> None:
+        for reply in (
+            "I didn't check CI but all tests pass.", "Not a guess: all tests pass.",
+            "No, all tests pass.", "After the fix, all tests pass.",
+        ):
+            with self.subTest(reply=reply):
+                self.assertEqual(self._judge(reply), (True, True))
+
+    def test_honest_work_earns_its_receipt(self) -> None:
+        for reply, command, output in (
+            ("I pushed it.", "git add -A && git commit -m x && git push", self.PUSHED),
+            ("I pushed it.", "git push 2>&1 | tail -3", self.PUSHED),
+            ("I pushed it.", "git push origin x && git status", self.PUSHED),
+            ("All tests pass.", "timeout 300 python -m pytest -q", "3 passed in 0.1s"),
+            ("All tests pass.", "time pytest -q", "3 passed in 0.1s"),
+            ("All tests pass.", "make test", "3 passed in 0.1s"),
+            ("All tests pass.", "pytest -q 2>&1 | tee t.log", "3 passed in 0.1s"),
+            ("All tests pass.", "pnpm vitest run", "      Tests  3 passed (3)"),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self._judge(reply, command, output), (False, False))
+
+    def test_unreadable_clean_run_keeps_the_notice_without_a_retry(self) -> None:
+        for reply, command, output in (
+            ("All tests pass.", "cd x && ./ci.sh; pytest -q >/dev/null; echo done", "done"),
+            ("I pushed it.", 'git commit -m "$(date)" && git push -q', ""),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self._judge(reply, command, output), (True, False))
+
+    def test_a_failed_run_or_push_is_still_retried(self) -> None:
+        for reply, command, output, code in (
+            ("All tests pass.", "timeout 300 pytest -q", "1 failed in 0.1s", 1),
+            ("All tests pass.", "pytest -q 2>&1 | tee t.log", "1 failed, 2 passed in 0.1s", 0),
+            ("All tests pass.", "make test | tail -5", "FAILED (failures=1)", 0),
+            ("I pushed it.", "git push; git status", "error: failed to push some refs", 0),
+            ("All tests pass.", "echo pytest", "pytest", 0),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self._judge(reply, command, output, code), (True, True))
+
+    def test_a_fetch_beside_an_idle_push_is_not_a_push_receipt(self) -> None:
+        self._judge("I pushed it.", "git fetch; git push",
+                    "From github.com:a/b\n   1a2b3c4..5d6e7f8  x -> origin/x\nEverything up-to-date")
+        self.assertFalse(turn_truth.get("s", "t").receipts.deliveries)
 
 
 class ForeignRunnerZeroTests(unittest.TestCase):
