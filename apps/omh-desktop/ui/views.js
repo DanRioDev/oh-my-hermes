@@ -7,7 +7,7 @@ import { catalogFor, suggestionMenu } from "./invocations.js"
 import { modelButton, modelEffort, pickedModel, settingsPage } from "./controls.js"
 import { filePrompt } from "./uploads.js"
 import { draftFiles } from "./media.js"
-import { dictating, dictationControls } from "./dictation.js"
+import { dictating, dictationControls, openingMicrophone } from "./dictation.js"
 import { intro } from "./welcome.js"
 import { projectArgs, projectFolders } from "./project.js"
 import { keys } from "./shortcuts.js"
@@ -25,6 +25,7 @@ import { textOf } from "./state.js"
 import { interview } from "./interview.js"
 import { icon, btn, ic, mini, esc, brand, spin } from "./art.js"
 import { mark, transcript, taskView, persistent, details } from "./render.js"
+import { questionRail } from "./questionRail.js"
 import { dockOpen } from "./taskDock.js"
 
 export const base = (path) =>
@@ -139,7 +140,7 @@ function topbar(s) {
     (s.collapsed ? ic("collapse", "side", "Show sidebar") : ic("collapse", "side", "Show sidebar", "mobile")) +
     (s.page ? ic("backToChat", "left", "Back to conversation") :
       !s.offline && c.id ? projectButton(c) : "") +
-    (name ? '<span class="subject clip" title="' + esc(name) + '">' + esc(name) + "</span>" : "") +
+    (name ? '<span class="subject clip" data-tauri-drag-region title="' + esc(name) + '">' + esc(name) + "</span>" : "") +
     '<div class="space" data-tauri-drag-region></div>' +
     (!s.page && showTasks
       ? ic(
@@ -285,15 +286,13 @@ function composer(s, home) {
     '<div class="draftEditor"><div class="draftHighlight" aria-hidden="true"></div>' +
     '<textarea id="draft" aria-autocomplete="list" aria-controls="' + (s.menu === "mention" ? "mentions" : "invocations") +
     '" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" aria-label="Message" placeholder="' +
-    (c.pasting ? "Adding images…" : c.files.length ? filePrompt : home
+    (dictating() ? "Listening…" : c.pasting ? "Adding images…" : c.files.length ? filePrompt : home
       ? "Ask Hermes anything, / for commands, $ for skills, @ for files"
       : "Reply to Hermes…") +
-    '">' +
+    (dictating() ? '" readonly>' : '">') +
     esc(c.draft) +
-    '</textarea></div><div class="row tools">' +
-    ic("add", "plus", "Add context") +
-    modelButton(c) +
-    '<span class="space"></span>' +
+    '</textarea></div><div class="row tools' + (dictating() ? ' micBar">' :
+      '">' + ic("add", "plus", "Add context") + modelButton(c) + '<span class="space"></span>') +
     dictationControls(s) +
     btn(
       "send",
@@ -302,7 +301,7 @@ function composer(s, home) {
       !c.id && !projectArgs(c)
         ? "Choose a project or select No project before sending"
         : c.running && s.queueFollowups && !c.draft.trimStart().startsWith("/") ? "Queue follow-up" : "Send message",
-      s.restoring || s.updating || dictating() || c.pasting || c.pending || (c.running && c.files.length > 0) || (!c.id && !projectArgs(c)),
+      s.restoring || s.updating || openingMicrophone() || c.pasting || c.pending || (c.running && c.files.length > 0) || (!c.id && !projectArgs(c)),
     ) +
     '</div><div id="popup">' +
     (showLocation && s.menu === "projects" ? "" : menu(s)) +
@@ -373,7 +372,7 @@ export function body(s, includeSidebar = true) {
         : home
           ? '<div class="home">' + brand() + composer(s, true) + "</div>"
           : chatSearchBar(s.chatSearch) +
-            '<div class="content scroll"><div class="threadCanvas">' +
+            questionRail(c) + '<div class="content scroll"><div class="threadCanvas">' +
             transcript(c, catalogFor(s), s.compactUpdates) +
             "</div></div>" +
             taskView(c, s.snow !== false && !s.restoring && !s.offline) +

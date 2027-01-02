@@ -409,10 +409,22 @@ stores counters, timestamps relative to start, state and recorded cost beside th
 checkpoint. A completed goal keeps its observed duration when reopened. Older
 checkpoints without a finish observation have no duration.
 
-On macOS, select the microphone to dictate into an editable draft. The first use requests
-microphone and speech recognition access. Dictation requires on-device recognition for
-your language and stops after 55 seconds. Review the text before sending. Switching
-conversations or leaving the app cancels capture.
+On macOS, select the microphone to dictate into an editable draft. The words appear in
+the draft while you speak, above a waveform and the elapsed time. Select the square to
+stop and keep the text, the cross or Esc to discard it, or the send arrow or Enter to
+send it once the last words are in. Dictation stops after five minutes. Switching
+conversations or leaving the app closes the microphone and keeps the text.
+
+On Macs with Apple silicon, dictation recognizes the language of each sentence by itself,
+so you can change languages while you speak. The first use downloads the Whisper
+large-v3-turbo speech model (574 MB) to
+`~/Library/Application Support/dev.ohmyhermes.desktop/speech` and checks it against a
+fixed checksum. Delete that folder to free the space. The model runs inside the app, and
+audio never leaves the Mac. Until the download finishes, and always on Intel Macs, the
+macOS recognizer listens in the first of your System Settings languages that it supports
+on the device. That recognizer also asks for speech recognition access.
+
+Building the macOS app for Apple silicon from source requires CMake (`brew install cmake`).
 
 ## Memory
 
@@ -479,9 +491,15 @@ On macOS, **Window transparency** lets the desktop behind the main window
 show through. It starts at 0% and fades the entire window, including text,
 by up to 15%. Reduce Transparency in macOS keeps the window opaque.
 
-Under **Text size**, adjust the chat and composer font size from `12px` to `20px`
-(default `14px`) via the slider, preset chips, or `Cmd/Ctrl + = / - / 0`. The
-saved size is applied before first paint on startup.
+Under **UI zoom**, use the presets or the − and + buttons to scale the whole
+interface from 75% to 125% in five-point steps. Hold `Cmd` (macOS) or `Ctrl`
+(Windows/Linux) and press `+` or `=` to zoom in, `-` to zoom out, or `0` to
+reset to 100%. Desktop remembers the zoom on this device across windows and
+restarts. In the image viewer, unmodified keys still control the image.
+
+**Text size** separately sets the chat and composer font from `12px` to `20px`
+(default `14px`) with the slider or presets. The shortcuts above used to change
+this setting. Zooming or resetting zoom preserves your saved text size.
 
 Under **Chat background**, choose Aurora, Contours, Dots, a color or a local
 photo on Mac. Change **Opacity** independently and switch between **New chat**
@@ -643,6 +661,11 @@ Chat replies strip internal private-use model citation markers (`\uE200…\uE201
   random token, authenticates every `postMessage` command with that token without exposing
   `eval`, never grants Desktop IPC access to the sandboxed iframe, and tears down cleanly
   when stopped or when Desktop exits.
+- An app window only ever shows the app. A frame in it may open the running **Preview** and
+  nothing else: other local ports, websites and frames from other sites inside the previewed
+  page stay blocked. macOS and Linux ask the host about frames and windows in the same way, so
+  the proxy refuses any page that is not requested for a frame, using the browser's own
+  `Sec-Fetch-Dest` header. Without that header the preview stays empty.
 - The default interpreter comes from the installed `omh` entry point or the managed
   OMH environment. Set `OMH_DESKTOP_PYTHON` to an absolute interpreter path to select
   another installation. Hermes discovery uses its packaged Python launcher or virtualenv,

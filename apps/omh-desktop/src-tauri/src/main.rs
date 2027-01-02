@@ -11,6 +11,8 @@ mod menu;
 mod preview;
 mod runtime;
 mod setup;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod speech;
 mod updates;
 mod wallpaper;
 mod window_state;
@@ -29,7 +31,7 @@ use std::{
         Arc, Mutex, MutexGuard,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
@@ -129,11 +131,15 @@ impl Client {
 
 fn detach(mut child: Child) {
     drop(child.stdin.take());
-    for _ in 0..40 {
+    // Timers can be coalesced on background macOS processes. Bound the grace
+    // period by elapsed time, not the number of times the thread woke up.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
         if matches!(child.try_wait(), Ok(Some(_))) {
             return;
         }
-        thread::sleep(Duration::from_millis(50));
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        thread::sleep(remaining.min(Duration::from_millis(50)));
     }
     let _ = child.kill();
     let _ = child.wait();
@@ -587,7 +593,8 @@ fn main() {
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("desktop-navigation")
                 .on_navigation(|view, url| {
-                    !links::is_app_window(view.label()) || links::main_navigation(url)
+                    !links::is_app_window(view.label())
+                        || links::app_navigation(&view.state::<preview::PreviewState>(), url)
                 })
                 .build(),
         )
@@ -595,6 +602,7 @@ fn main() {
         .invoke_handler(links::main_only(tauri::generate_handler![
             appearance::desktop_icon,
             appearance::desktop_transparency,
+            appearance::desktop_zoom,
             wallpaper::desktop_wallpaper,
             links::desktop_open_link,
             links::desktop_new_window,
@@ -617,13 +625,19 @@ fn main() {
             attachments::selection_preview,
             attachments::release_selection,
             dictation::start_dictation,
-            dictation::end_dictation
+            dictation::end_dictation,
+            dictation::fetch_speech_model
         ]))
         .build(tauri::generate_context!())
         .expect("Unable to open Oh-My-Hermes")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 window_state::flush(app);
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                {
+                    dictation::shutdown();
+                    speech::close();
+                }
                 app.state::<preview::PreviewState>().shutdown();
                 app.state::<media_stream::MediaStreamState>().shutdown();
                 app.state::<attachments::Selections>().cleanup();

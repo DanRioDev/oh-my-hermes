@@ -3,6 +3,7 @@ import { gallery, imageList } from "./media.js"
 import { imagePath } from "./uploads.js"
 import { isTerminal, serviceActivity, serviceNames } from "./activityKinds.js"
 import { waitClock } from "./activityClock.js"
+import { commandTitle } from "./commandTitle.js"
 import { computerActivity, screenInfo } from "./computerActivity.js"
 import { fileActivity, fileToolName } from "./fileActivity.js"
 
@@ -90,7 +91,10 @@ function describe(name, args, result, phase, cwd) {
   const action = (glyph, running, done, subject = "") => ({
     glyph, label: phase === "live" ? running : phase === "done" ? done : toolTitle(name), subject,
   })
-  if (isTerminal(name)) return action("term", "Running", "Ran", target)
+  if (isTerminal(name)) {
+    const steps = commandTitle(target)
+    return { ...action("term", "Running", "Ran", steps || target), steps: !!steps }
+  }
   switch (name) {
     case "vision_analyze":
     case "view_image":
@@ -202,13 +206,16 @@ export function toolRow(row, index, cwd) {
   // Compact history establishes a recorded call, not its outcome. Use nouns
   // until the gateway supplies an actual result, especially for commands.
   const recorded = { term: "Command", search: "Search", dag: "DAG", route: "Model route", agents: "Delegation" }
-  const label = phase === "recorded" && !action.group && !action.noun ? recorded[glyph] || toolTitle(name) : action.label
+  const label = phase === "recorded" && !action.group && !action.noun ? recorded[glyph] || toolTitle(name) :
+    isTerminal(name) && phase === "failed" && !action.group ? "Failed" : action.label
   const subject = summarySubject(row, name, label, action)
   const live = phase === "live"
+  const dots = live && !action.group && !action.noun // one moving thing per row: dots, or a shimmer beside a kept icon
   const waiting = live && waitClock(row, name, args)
-  const status = phase === "blocked" ? (["interrupted", "cancelled"].includes(result.status || row.status)
-    ? "Stopped" : "Blocked") : phase === "failed" ? "Failed" : phase === "missing" ? "No result" : ""
   const terminal = isTerminal(name)
+  const failed = terminal && phase === "failed" && !action.group
+  const status = failed ? "" : phase === "blocked" ? (["interrupted", "cancelled"].includes(result.status || row.status)
+    ? "Stopped" : "Blocked") : phase === "failed" ? "Failed" : phase === "missing" ? "No result" : ""
   const command = terminal ? first(args.command, args.cmd) : ""
   const output = first(terminal && first(result.output, result.stdout), result.user_summary, result.error,
     result.say, result.output, result.content, result.stdout, result.text_summary, result.analysis,
@@ -225,12 +232,12 @@ export function toolRow(row, index, cwd) {
   const raw = [row.args, row.text].filter(Boolean).map(line => "<pre>" + esc(line) + "</pre>").join("")
   const meta = [action.noun || services[action.group] || toolTitle(name), action.path, action.range,
     exit, action.noun && duration].filter(Boolean).join(" · ")
-  const targetClass = command && !action.group ? " cmd" : action.noun ? " fileTarget" : ""
+  const targetClass = command && !action.group && !action.steps ? " cmd" : action.noun ? " fileTarget" : ""
   const displayGlyph = glyph === "github" && phase === "done" && action.label === "Requested PR merge" ? "prMerged" : glyph
-  const glyphClass = displayGlyph === "prMerged" ? "prGlyph merged" : ""
+  const glyphClass = displayGlyph === "prMerged" ? "prGlyph merged" : failed ? "failedGlyph" : ""
   const html = '<details class="toolStep ' + phase + '" data-row="' + esc(index) + '"><summary>' +
     (waiting ? icon("clock") + waiting :
-      (live && !action.group && !action.noun ? spin : icon(displayGlyph, glyphClass)) + '<span class="verb' + (live ? ' shimmer' : '') + '">' + esc(label) + '</span>' +
+      (dots ? spin : icon(displayGlyph, glyphClass)) + '<span class="verb' + (failed ? " toolFlag" : live && !dots ? " shimmer" : "") + '">' + esc(label) + '</span>' +
       (subject ? '<span class="clip target' + targetClass + '">' + esc(clean(subject)) + "</span>" : "") +
       (action.range ? '<small class="fileRange">' + esc(action.range) + "</small>" : "")) +
     (status ? '<span class="toolFlag">' + esc(status) + "</span>" : "") +
@@ -285,7 +292,10 @@ function imageSteps(tools) {
 }
 
 export function toolFlow(messages, start, end, cwd) {
-  const tools = messages.slice(start, end).map((row, i) => toolRow(row, start + i, cwd))
+  return drawTools(messages.slice(start, end).map((row, i) => toolRow(row, start + i, cwd)))
+}
+
+export function drawTools(tools) {
   // Keep unconfirmed history separate from observed calls. Failures,
   // interruptions and individual service icons stay visible in mixed runs.
   const output = []
@@ -316,14 +326,17 @@ export function toolFlow(messages, start, end, cwd) {
   return '<section class="toolFlow">' + output.join("") + "</section>"
 }
 
-export function activityLine(c) {
+export function activityLine(c, folded = false) {
   if (c.gap || c.decisions?.length || c.messages.at(-1)?.streaming) return ""
   const agents = c.activeAgents?.size || 0
   const active = (c.pending || c.running) && !c.messages.some(r => r.role === "tool" && !r.finished)
-  if (!active && !agents) return ""
-  const label = active ? c.activity || (agents ? "" : c.running ? "Thinking" : "Sending") : ""
-  return '<div class="row activity" role="status">' +
-    (label ? eyes(true) + '<span class="shimmer clip">' + esc(label) + "</span>" : "") +
-    (agents ? '<span class="liveAgents">' + spin + agents + (agents === 1 ? " subagent running" :
+  const text = active ? c.activity || (agents ? "" : c.running ? "Thinking" : "Sending") : ""
+  // The fold already shows it; only a screen reader still needs to hear it.
+  const heard = folded && text ? '<span class="sr" role="status">' + esc(text) + "</span>" : ""
+  const label = folded ? "" : text
+  if (!label && !agents) return heard
+  return heard + '<div class="row activity" role="status">' +
+    (label ? eyes(true) + '<span class="sweep clip">' + esc(label) + "</span>" : "") +
+    (agents ? '<span class="liveAgents">' + (label ? icon("agents") : spin) + agents + (agents === 1 ? " subagent running" :
       " subagents running") + "</span>" : "") + "</div>"
 }

@@ -356,6 +356,7 @@ _AWARENESS_TAGS: tuple[str, ...] = (
     "[OMH Visuals]",
     "[OMH stewardship]",
     "[OMH cron]",
+    "[OMH subagent]",
     "[OMH cron policy]",
     "[OMH false-denial notice]",
     "[OMH narrow]",

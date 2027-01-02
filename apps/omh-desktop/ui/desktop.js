@@ -47,6 +47,7 @@ import {
 } from "./previewPanel.js"
 import { collectPullRequests, prIconName, renderPrCard } from "./pullRequests.js"
 import { stripModelTokens } from "./render.js"
+import { attachQuestionRail } from "./questionRail.js"
 import { syncDraftHighlight } from "./draftHighlight.js"
 import { activePrompt, clearPrompt, offerPrompt, promptKey, promptMarkup } from "./nextPrompt.js"
 import { conversationMenu, conversationShelf, requestFork } from "./conversationMenu.js"
@@ -79,11 +80,12 @@ import { mountMedia, rememberMedia, photoAction, videoAction } from "./mediaPrev
 import { closeViewer, viewing } from "./imageViewer.js"
 import { routingAction } from "./routing.js"
 import { activeChat, adjacent, allChats, hasDraft, newChat, removeTab, showChat } from "./tabs.js"
-import { shortcutAllowed, shortcutFor, shortcutSheet } from "./shortcuts.js"
+import { shortcutAllowed, shortcutFor, shortcutSheet, zoomShortcut } from "./shortcuts.js"
 
 import { preferences, setPreference, chooseSource } from "./preferences.js"
 import { agentWork } from "./agentWork.js"
 import { addressBar, linkMenu, visitLink } from "./links.js"
+import { followCut } from "./replyTiming.js"
 
 const modelCache = createModelCache()
 const app = $("#app")
@@ -165,6 +167,7 @@ const action = (handler) => Promise.resolve().then(handler).catch(report)
 const valid = (c) => s.connected && !s.restoring && c === s.c
 const windows = windowPicker(s, { call, render, modal, notify, switchModel, valid })
 let paintedNav = ""
+let paintedPage = ""
 let painted,
   timer,
   refreshTimer,
@@ -202,6 +205,8 @@ function resized() {
   if (s.connected && !popoutPanel && overviewRoom() >= ROOM !== roomy) renderSoft()
 }
 
+const rail = attachQuestionRail(app, { chat: () => s.c, still: () => reduceTextMotion.matches || s.c.running || textReveal.busy(),
+  show() { s.c.showEarlier = s.c.showAllMessages = true; render() } })
 function renderSoft() {
   if (hasActiveSelection()) {
     paintAfterSelection = true
@@ -403,13 +408,14 @@ function render() {
   const sel = focus ? { start: el.selectionStart, end: el.selectionEnd } : null
   const old = $(".content")
   const bottom = painted !== s.c || !old || old.scrollHeight - old.clientHeight - old.scrollTop < 72
-  const toolFocus = painted === s.c && el?.matches?.(".toolFlow summary") ? el.parentElement.dataset.row : ""
+  const toolFocus = painted === s.c && el?.matches?.(".toolFlow summary, .workFold > summary") ? el.parentElement.dataset.row : ""
   const replyFocus = painted === s.c && el?.matches?.(".copyrow button") ? el.dataset.action : ""
   const opened =
     painted === s.c
       ? Array.from(document.querySelectorAll("details[open][data-row]"), (e) => ({
         key: e.dataset.row,
         visibleTool: e.matches(".toolStep") && !e.closest("details:not([open])"),
+        top: e.querySelector(":scope > pre")?.scrollTop || 0,
       }))
       : []
   const scroll = [
@@ -465,11 +471,18 @@ function render() {
   // Leave the navigation DOM and its scroll position intact while replies stream.
   // Reconcile #mainView incrementally so text selection, focus, open disclosures,
   // and mounted localhost preview iframes survive live updates without teardown.
-  const main = $("#mainView")
-  if (main && paintedNav === navigation) patchHtml(main, content)
-  else {
+  const main = $("#mainView"), sidebarChanged = paintedNav !== navigation
+  const page = s.connected ? s.page : "offline"
+  paintedNav = navigation
+  // Another conversation must not inherit what was opened or selected in this one.
+  if (main && painted === s.c && (!sidebarChanged || paintedPage === page)) {
+    if (sidebarChanged) {
+      $("#conversationSidebar")?.remove()
+      main.insertAdjacentHTML("beforebegin", navigation)
+    }
+    patchHtml(main, content)
+  } else {
     app.innerHTML = navigation + '<div id="mainView">' + content + "</div>"
-    paintedNav = navigation
     // A rebuilt panel must continue its exit, not play it again.
     if (s.c.dock?.leave)
       for (const motion of $(".graphlayer.leaving")?.getAnimations?.() || [])
@@ -492,6 +505,10 @@ function render() {
     const field = $("#" + key)
     if (field && value != null && painted === s.c && key !== "draft") field.value = value
   }
+  // Patching leaves a focused field alone. Typing reaches c.draft first, so a difference here
+  // means the app changed the draft: it was sent, queued or restored, or another chat is open.
+  const composer = $("#draft"), draft = (s.c.draft || "").replace(/\r\n?/g, "\n")
+  if (composer && composer.value !== draft) composer.value = draft
   if (painted === s.c && priorDecision === $(".decision")?.dataset.key && $(".interviewBody"))
     $(".interviewBody").scrollTop = interviewScroll
   if (painted === s.c)
@@ -506,17 +523,22 @@ function render() {
     const detail = $('.dialog details[data-default-open][data-row="' + key + '"]')
     if (detail) detail.open = false
   }
-  for (const { key, visibleTool } of opened) {
+  for (const { key, visibleTool, top } of opened) {
     const detail = $('details[data-row="' + key + '"]')
     if (!detail) continue
     detail.open = true
+    // A rebuilt page starts long text at its first line. Return to the line being read.
+    const text = top && detail.querySelector(":scope > pre")
+    if (text && text.scrollTop !== top) text.scrollTop = top
     // A second call can wrap an already expanded single step in a new batch.
-    const group = visibleTool && detail.closest(".previousSteps")
-    if (group) group.open = true
+    for (let group = visibleTool && detail.parentElement?.closest(".previousSteps, .workFold"); group;
+      group = group.parentElement?.closest(".previousSteps, .workFold")) group.open = true
   }
   if (toolFocus) {
-    const detail = $('.toolFlow details[data-row="' + toolFocus + '"]')
-    const closed = detail?.parentElement.closest("details:not([open])")
+    const detail = $('.toolFlow details[data-row="' + toolFocus + '"], .workFold[data-row="' + toolFocus + '"]')
+    let closed = null
+    for (let outer = detail?.parentElement.closest("details"); outer; outer = outer.parentElement.closest("details"))
+      if (!outer.open) closed = outer
     const target = closed || detail || $('.toolFlow details[data-row="' + toolFocus.replace(/^group-/, "") + '"]')
     target?.querySelector("summary")?.focus({ preventScroll: true })
   }
@@ -560,12 +582,14 @@ function render() {
   if (painted !== s.c && !s.page)
     $("nav .thread.sel")?.scrollIntoView?.({ block: "nearest" })
   painted = s.c
+  paintedPage = page
   if (bottom && $(".content")) $(".content").scrollTop = $(".content").scrollHeight
   mountMedia(s.connected ? s.c : null, s.modal?.image)
   if ($("#query") || $("#modelQuery")) filter()
   if (s.chatSearch?.open && !s.page) syncChatSearch()
   textReveal.wake()
   syncPreviewHost()
+  rail.sync()
 }
 function fit() {
   const el = $("#draft")
@@ -751,11 +775,8 @@ async function startLocalPreview(rawUrl) {
 }
 
 async function stopLocalPreview(silent = false) {
-  const frame = previewFrameEl()
-  if (frame) {
-    frame.dataset.session = ""
-    frame.src = "about:blank"
-  }
+  // Taken out, not sent to about:blank: app windows refuse that address, so the page would run on unseen.
+  previewFrameEl()?.remove()
   const host = previewHostEl()
   if (host) host.hidden = true
   const wasActive = !!s.preview?.active
@@ -1087,13 +1108,16 @@ async function loadCatalog(c = null) {
   }
 }
 
+// Hangul typed as NFC must find the same text stored as NFD, and the reverse.
+const searchText = value => value.normalize("NFC").toLowerCase()
+
 function filter() {
   const input = $("#query") || $("#modelQuery")
   if (!input) return
-  const value = input.value.trim().toLowerCase()
+  const value = searchText(input.value.trim())
   const root = input.closest(".dialog,.pop")
   root.querySelectorAll(".listitem,.choice").forEach((node) => {
-    node.hidden = !(node.textContent + " " + node.title).toLowerCase().includes(value)
+    node.hidden = !searchText(node.textContent + " " + node.title).includes(value)
   })
   root.querySelectorAll(".section").forEach((group) => {
     group.hidden = !group.querySelector(".listitem:not([hidden])")
@@ -2266,9 +2290,10 @@ function finder(label, groups, options = {}) {
     { wide: true, ...options },
   )
 }
-function highlightSnippet(text, query) {
+function highlightSnippet(raw, query) {
+  const text = raw.normalize("NFC")
   const safe = esc(text)
-  const q = String(query || "").trim()
+  const q = String(query || "").trim().normalize("NFC")
   if (!q) return safe
   const lower = text.toLowerCase()
   const idx = lower.indexOf(q.toLowerCase())
@@ -2364,6 +2389,8 @@ async function sendQueued(c, index) {
 
 function sendDraft(queueOnce = false) {
   const c = s.c
+  // The last words are still being recognized. Send once they are in the draft.
+  if (dictating()) return dictationAction(s, "micSend", render, notify, () => action(() => sendDraft(queueOnce)))
   if (c.running && !c.files.length && (queueOnce || s.queueFollowups && !c.draft.trimStart().startsWith("/")))
     return queueDraft()
   return submit()
@@ -2466,9 +2493,11 @@ function palette(onlyCommands = false) {
     return item("session:" + i, "chat", alias || title(t), meta)
   }).join("")
   const commandsList = catalogFor(s).list.map(({ name, description, skill }) => item("insert:" + name, skill ? "spark" : "term", "/" + name, description)).join("")
+  // Rows stay on screen while the list refreshes, so an index must keep naming the same chat.
+  const sessionIds = s.sessions.map(t => t.id)
   const searchSlot = '<div id="paletteSearchResults"></div>'
   if (s.offline) {
-    const opened = finder("Search local history", [["Conversations", sessions]], { palette: true, searchResults: [] })
+    const opened = finder("Search local history", [["Conversations", sessions]], { palette: true, searchResults: [], sessionIds })
     opened.content += searchSlot
     render()
     $("#query")?.focus()
@@ -2478,7 +2507,7 @@ function palette(onlyCommands = false) {
     ["Actions", actions],
     ["Conversations", onlyCommands ? "" : sessions],
     ["Commands", commandsList],
-  ], { palette: !onlyCommands, searchResults: [] })
+  ], { palette: !onlyCommands, searchResults: [], sessionIds })
   if (!onlyCommands) {
     opened.content += searchSlot
     render()
@@ -3067,6 +3096,8 @@ async function act(element, shiftKey = false) {
         forgetReplies(s, c.stored, localStorage, req.row_id)
         c.messages = c.messages.slice(0, req.index)
         c.messages.push({ role: "user", history: false, text: edited, images: [], documents: [] })
+        // The turn can start before this reply, and then it was counted on the longer list.
+        followCut(c)
         c.queue = []
         c.queuePaused = false
         c.running = true
@@ -3309,8 +3340,20 @@ async function act(element, shiftKey = false) {
       return
     }
     case "session":
-    case "sessionTab":
-      return activate(s.sessions[idx], key === "sessionTab")
+    case "sessionTab": {
+      const id = m?.sessionIds?.[idx]
+      const row = id ? s.sessions.find(row => row.id === id) : s.sessions[idx]
+      if (id && !row) {
+        const query = $("#query")?.value || ""
+        palette()
+        const input = $("#query")
+        if (input) input.value = query
+        filter()
+        searchPaletteMessages(query)
+        return notify("That conversation is no longer in the list.")
+      }
+      return activate(row, key === "sessionTab")
+    }
     case "reloadSession":
       return recover()
     case "refresh":
@@ -3831,6 +3874,11 @@ app.addEventListener("contextmenu", (e) => {
 })
 app.addEventListener("click", (e) => {
   hidePrHoverCard()
+  // Only the reader's own click eases the steps in. A repaint that rebuilds an open list must not replay it.
+  const fold = e.target.closest("summary")?.parentElement
+  if (fold?.matches(".workFold:not([open])") && !reduceTextMotion.matches) requestAnimationFrame(() =>
+    fold.querySelector(".workSteps")?.animate([{ opacity: 0, transform: "translateY(-5px)", clipPath: "inset(0 0 40% 0)" },
+      { opacity: 1, transform: "none", clipPath: "inset(0 0 0 0)" }], { duration: 200, easing: "cubic-bezier(.2, .8, .3, 1)" }))
   const el = e.target.closest("button[data-action]")
   if (el?.dataset.action === "review" && el.closest?.("summary")) e.preventDefault()
   if (el?.dataset.action === "threadArchive") return rowMenu.quickArchive(el.dataset, e.detail === 0)
@@ -3885,6 +3933,15 @@ app.addEventListener("change", (e) => {
     document.getElementById(input.id)?.focus({preventScroll:true})
   }
 })
+// Another conversation can open while a word is still being composed, and painting waits for the word.
+// Until then the field belongs to the conversation on screen, not to the one that opened.
+function keepPaintedDraft(field) {
+  if (!painted || painted === s.c) return false
+  painted.draft = field.value
+  delete painted.recall
+  updateDraft(painted)
+  return true
+}
 app.addEventListener("input", (e) => {
   if (s.page === "appearance" && e.target.dataset?.adjust) {
     const field = e.target, key = field.dataset.adjust
@@ -3894,6 +3951,7 @@ app.addEventListener("input", (e) => {
     return
   }
   if (e.target.id === "draft") {
+    if (keepPaintedDraft(e.target)) return
     clearPrompt(s.c)
     delete s.c.recall
     s.c.draft = e.target.value
@@ -3910,10 +3968,12 @@ app.addEventListener("input", (e) => {
     filterShop(s)
   } else if (e.target.id === "memoryFind") {
     filterMemory(s, e.target.value, $("#memoryResults"))
-  } else if (e.target.id === "answer" && s.c.decisions[0]) {
-    s.c.decisions[0].answerDraft = e.target.value
+  } else if (e.target.id === "answer") {
+    // The question on screen, which is not the open conversation's while a switch waits to be painted.
+    const card = (painted || s.c).decisions[0]
+    if (card && e.target.closest(".decision")?.dataset.key === String(card.request_id)) card.answerDraft = e.target.value
   } else if (e.target.closest(".interview")) {
-    interviewInput(s.c.decisions[0], e.target)
+    interviewInput((painted || s.c).decisions[0], e.target)
   } else if (e.target.id === "chatSearchInput" && s.chatSearch?.open) {
     s.chatSearch.query = e.target.value
     s.chatSearch.index = 0
@@ -3975,11 +4035,16 @@ app.addEventListener("compositionstart", (e) => {
   composing = true
   if (e?.target?.id === "draft") clearPrompt(s.c)
   syncDraftHighlight($("#draft"), "")
-  if (dictating()) action(() => dictationAction(s, "micCancel", render, notify))
+  if (dictating()) action(() => dictationAction(s, "micLeave", render, notify))
 })
 app.addEventListener("compositionend", (e) => {
   composing = false
   if (e?.target?.id === "draft" && typeof e.target.value === "string") {
+    if (keepPaintedDraft(e.target)) {
+      render()
+      if (!s.modal) $("#draft")?.focus()
+      return
+    }
     s.c.draft = e.target.value
   }
   fit()
@@ -3987,7 +4052,7 @@ app.addEventListener("compositionend", (e) => {
   const nextDecision = s.c.decisions[0]?.request_id != null ? String(s.c.decisions[0].request_id) : ""
   // A dialog request can arrive before the IME releases the composer. Flush
   // the deferred paint once, without losing the final input or dialog focus.
-  if (paintAfterComposition || $(".micLive") || shownDecision !== nextDecision) {
+  if (paintAfterComposition || $(".micBar") || shownDecision !== nextDecision) {
     const opened = s.modal && !$(".dialog")
     render()
     if (opened) focusDialog()
@@ -4011,6 +4076,13 @@ function dispatchShortcut(name) {
 }
 
 document.addEventListener("keydown", (e) => {
+  const zoom = !composing && zoomShortcut(e)
+  if (zoom) {
+    e.preventDefault()
+    looks.change("zoom", zoom)
+    notify("UI zoom " + s.appearance.zoom + "%", 1200)
+    return
+  }
   if ((e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && rowMenu.context(e)) return
   if (gatewayOpen()) {
     const key = shortcutFor(e)
@@ -4025,26 +4097,7 @@ document.addEventListener("keydown", (e) => {
     action(() => window.__TAURI__?.core?.invoke?.("desktop_new_window"))
     return
   }
-  if (command && !e.altKey && (key === "=" || key === "+" || key === "-" || key === "0") && !s.modal) {
-    if (key === "0") {
-      e.preventDefault()
-      looks.change("fontSize", 14)
-      notify("Text size 14px")
-      return
-    }
-    if (key === "=" || key === "+") {
-      e.preventDefault()
-      looks.change("fontSize", (s.appearance?.fontSize || 14) + 1)
-      notify("Text size " + s.appearance.fontSize + "px")
-      return
-    }
-    if (key === "-") {
-      e.preventDefault()
-      looks.change("fontSize", (s.appearance?.fontSize || 14) - 1)
-      notify("Text size " + s.appearance.fontSize + "px")
-      return
-    }
-  }
+
   if (promptKey(s, e, edit, fit)) return
   if (shopKey(e, s)) return
   if (key === "escape") {

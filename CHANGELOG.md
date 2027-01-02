@@ -4,6 +4,24 @@ All notable changes will be documented here.
 
 ## Unreleased
 
+- **`omh doctor` sees a Hermes installed by Nix or pip.** Such an install has no
+  `hermes-agent` checkout, so doctor always reported `hermes_code_tree_absent` and never
+  observed whether Hermes loads the OMH plugin. It now reads the Python package behind
+  the `hermes` command.
+
+- **The docked Preview in OMH Desktop now opens on a Mac.** Desktop blocked the preview
+  page of your local development server since 0.1.26, so the panel stayed empty.
+
+- **Double-click the OMH Desktop header to enlarge the window.** It works on the top of the
+  sidebar, the title and the free space beside it. Double-click again to go back.
+
+- **Grok 5 Beta is supported, and a Grok model xAI switched off is no longer
+  recommended.** `grok-5-beta` now has its own effort steps (`low`, `medium`,
+  `high`, `max`), limits and list price. It is in no default chain, because xAI
+  limits the beta to selected teams. Work on X data now goes to Grok 4.7 first:
+  it went to Grok Build 0.1, which xAI stopped serving on 2026-11-19. Grok 4.20
+  runs now show a cost estimate.
+
 - **OMH Desktop connects your apps and installs plugins.** The new **Apps & plugins**
   screen lists services such as Gmail, Slack and Notion by category, with their logos.
   Press Connect, finish in the browser, and it is ready to use. Official and verified

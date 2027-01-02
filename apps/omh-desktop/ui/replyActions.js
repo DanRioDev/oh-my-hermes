@@ -26,9 +26,9 @@ export function replyTelemetry(row) {
   return '<span class="replyTelemetry" title="Observed turn timing">' + parts.join(" · ") + "</span>"
 }
 
-export function reasoningBlock(text, index, ms) {
+export function reasoningBlock(text, key, ms) {
   if (!text) return ""
-  return '<details class="log replyReasoning" data-row="thought-' + index + '"><summary>' +
+  return '<details class="log replyReasoning" data-row="thought-' + key + '"><summary>' +
     icon("right") + (Number.isFinite(ms) ? "Thought for " + duration(ms) : "Thinking…") +
     '</summary><pre>' + esc(text) + '</pre></details>'
 }
