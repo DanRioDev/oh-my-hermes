@@ -1132,6 +1132,9 @@ def _turn_context(*, optional_graph: list[str], **kwargs) -> dict[str, object] |
     )
     message_matches_awareness = False
     degraded: list[tuple[str, str]] = []
+    # A request that says not to load or use skills: no path below names one,
+    # offers a workflow, or holds the turn to one.
+    skills_declined = declines_skills(request_message)
     # Only a person's main-session request names external owners, and only for this turn's dag-ulw run.
     # Host-written turns have no request here; a child cannot choose for its parent.
     if request_message and not delegated:
@@ -1237,7 +1240,7 @@ def _turn_context(*, optional_graph: list[str], **kwargs) -> dict[str, object] |
     note_dag_define_turn(
         session_id,
         kwargs.get("turn_id"),
-        starts_run=not delegated and starts_dag_run(rendered_route_hint),
+        starts_run=not delegated and not skills_declined and starts_dag_run(rendered_route_hint),
     )
     # The primer is the block that says OMH exists at all. Gating it on the
     # message already containing OMH vocabulary made it unreachable for exactly
@@ -1304,8 +1307,10 @@ def _turn_context(*, optional_graph: list[str], **kwargs) -> dict[str, object] |
         # provenance and failures), so it is kept, on the same turns as main: live review-09 lost it.
         if route_hint_context:
             helper_hint = search_helper_hint(rendered_route_hint, request_message)
-            if helper_hint and not session_can_load_skills(hermes_session_tool_names(kwargs.get("tool_names"))):
-                # No `skill_view` in this session: it cannot load the research skill the line names.
+            if helper_hint and (
+                skills_declined or not session_can_load_skills(hermes_session_tool_names(kwargs.get("tool_names")))
+            ):
+                # No `skill_view` in this session, or the person declined skills: the line names none.
                 helper_hint = helper_hint.replace(SEARCH_HELPER_LOAD_SENTENCE + "Retrieve", "retrieve")
             if helper_hint:
                 context_parts.append(helper_hint)
@@ -1355,7 +1360,7 @@ def _turn_context(*, optional_graph: list[str], **kwargs) -> dict[str, object] |
         shown_decided = decided_candidates(decided_workflows, installed_skills)
         if claim_candidate_line(session_id, candidates, decided=len(shown_decided)):
             context_parts.append(skill_candidate_line(candidates))
-    elif include_awareness and not capability_verdict and not declines_skills(request_message):
+    elif include_awareness and not capability_verdict and not skills_declined:
         # No `skill_view` here, so no candidate line; main still named the decided workflow in its route block,
         # so the decided skills alone are named, without a loading instruction, gates with their first step.
         decided_workflows = _decided_workflows(rendered_route_hint)
@@ -1497,7 +1502,7 @@ def _turn_context(*, optional_graph: list[str], **kwargs) -> dict[str, object] |
             follow_on = plan_turn_line(user_message) or acceptance_line(
                 request_message, kwargs.get("conversation_history"), workflow_context, session_id
             )
-            if follow_on:
+            if follow_on and not skills_declined:
                 context_parts.append(follow_on)
         if (not delegated and not fork_of and request_message and not worker
                 and str(kwargs.get("platform") or "").strip().casefold() in LOCAL_ATTENDED_PLATFORMS):
