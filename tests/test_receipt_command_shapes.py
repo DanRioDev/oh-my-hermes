@@ -90,7 +90,18 @@ NEVER = (
 )
 
 
-@unittest.skipIf(shutil.which("bash") is None, "needs bash")
+# The full path: on Windows a bare "bash" starts the System32 WSL launcher, which runs nothing here.
+BASH = shutil.which("bash")
+
+
+def _bash_runs_python() -> bool:
+    if BASH is None:
+        return False
+    probe = [BASH, "-c", f"{shlex.quote(sys.executable)} -c pass"]
+    return subprocess.run(probe, capture_output=True, timeout=60).returncode == 0
+
+
+@unittest.skipUnless(_bash_runs_python(), "needs a bash that can run this Python")
 class ReceiptCommandShapeTests(unittest.TestCase):
     def _receipts(self, body: str, shape: str) -> tuple:
         turn_truth.reset_for_tests()
@@ -105,7 +116,7 @@ class ReceiptCommandShapeTests(unittest.TestCase):
                 Path(tmp, log).write_text("Ran 1 test in 0.001s\n\nOK\n")
             py = shlex.quote(sys.executable)
             command = shape.format(py=py, run=f"{py} -m unittest test_case")
-            done = subprocess.run(["bash", "-c", command], cwd=tmp, stdout=subprocess.PIPE,
+            done = subprocess.run([BASH, "-c", command], cwd=tmp, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True, timeout=60)
         turn_truth.record_tool({
             "session_id": "s", "turn_id": "t", "tool_name": "terminal", "args": {"command": command},
