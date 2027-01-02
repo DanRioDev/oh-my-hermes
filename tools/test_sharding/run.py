@@ -387,6 +387,10 @@ class WorkerPool:
             while (unit := self.next_unit()) is not None:
                 reply, running = exchange(proc, unit)
                 if reply is None:
+                    # A worker stopped by KeyboardInterrupt cannot exit while its receiver still reads stdin.
+                    assert proc.stdin is not None
+                    with suppress(OSError):
+                        proc.stdin.close()
                     code = proc.wait()
                     where = f" while running {running}" if running else ""
                     self.lost(unit, f"worker {index} exited with code {code}{where} before reporting {unit[0].rsplit('.', 2)[0]}")
